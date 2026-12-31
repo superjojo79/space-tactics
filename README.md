@@ -311,10 +311,49 @@ Voir [SECURITY.md](SECURITY.md) et [PRIVACY.md](PRIVACY.md).
 
 ## Limites connues
 
-- L'APK fourni est un APK de debug auto-signé, destiné aux tests et à l'installation directe ; une publication Play Store nécessite une signature de release et un keystore conservé hors dépôt.
-- Le jeu est exclusivement en français ; l'architecture est prête pour l'internationalisation mais les ressources ne sont pas encore externalisées dans `strings.xml`.
-- Pas de sauvegarde cloud ni de synchronisation multi-appareils : la progression reste sur l'appareil.
-- Les tests instrumentés nécessitent un émulateur ou un appareil en rotation paysage ; la CI fournit cet environnement.
+Cette version 1.0.0 est complète et jouable de bout en bout, mais elle reste un premier jalon : les limites ci-dessous sont connues et assumées.
+
+### Distribution et plateforme
+
+- L'APK fourni est un APK de debug auto-signé (`com.spacetactics.app.debug`), débuggable et destiné aux tests ou à l'installation directe. Il ne doit pas être distribué comme build de production.
+- Aucune release signée, aucun bundle AAB et aucun pipeline de publication Play Store ne sont fournis ; il faudra créer un keystore de release conservé hors dépôt, configurer la signature et renseigner la fiche de confidentialité du store.
+- Le jeu cible Android 8.0 (API 26) et les versions ultérieures, avec compilation et ciblage API 36. Il est validé sur un émulateur API 36 en CI, mais n'a pas fait l'objet d'une campagne de tests sur une matrice d'appareils physiques et de surcouches constructeurs (Samsung, Xiaomi, etc.).
+- L'expérience est tactile et verrouillée en paysage (`sensorLandscape`) : pas de mode portrait, pas de manette ni de prise en charge clavier, et aucun test d'ergonomie sur écrans pliables ou tablettes.
+
+### Contenu et game design
+
+- Une seule campagne scénarisée de 8 opérations est incluse ; il n'y a ni campagne supplémentaire, ni éditeur de niveaux, ni contenu téléchargeable. La rejouabilité repose sur les graines, les objectifs et les paramètres d'escarmouche.
+- Le générateur procédural produit 3 biomes, 4 objectifs, 2 factions et jusqu'à 14 hostiles. Il garantit la connectivité et la jouabilité des cartes, mais ne cherche pas à produire des mises en scène narratives ou des cartes uniques à la main.
+- L'escarmouche se limite à 2–4 opérateurs et à une seule sauvegarde de campagne locale : pas de sauvegarde de plusieurs escarmouches en cours, pas de classement et pas de progression méta persistante hors campagne.
+- L'IA est une IA tactique heuristique, déterministe et sans triche, suffisante pour rendre chaque tour intéressant ; elle n'apprend pas entre les parties et ne s'adapte pas statistiquement au style du joueur.
+- Le jeu est strictement solo et hors-ligne : pas de multijoueur, pas de coopération, pas de tour par tour asynchrone et aucun service en ligne.
+
+### Sauvegarde et données
+
+- La progression tient dans une unique sauvegarde `SharedPreferences` au format JSON v1, stockée dans le bac à sable de l'application. Il n'y a ni sauvegarde cloud, ni synchronisation multi-appareils, ni export/import de sauvegarde.
+- Désinstaller l'application ou effacer ses données supprime la campagne ; aucune corbeille ni restauration automatique n'est prévue.
+- La sauvegarde locale n'est pas chiffrée au niveau applicatif : elle est protégée par l'isolation du système Android, ce qui la rend lisible sur un appareil rooté ou via `run-as` sur la build de debug. Le codec valide la version, les types et les bornes pour éviter les plantages sur données corrompues, sans garantir l'intégrité cryptographique.
+- Le format de sauvegarde est versionné mais aucune migration automatique entre versions futures n'est encore implémentée ; une évolution du format devra prévoir une conversion explicite.
+
+### Interface et accessibilité
+
+- L'interface est exclusivement en français et les textes sont pour l'essentiel intégrés au code Kotlin ; ils ne sont pas encore externalisés dans `strings.xml`. L'architecture permet l'internationalisation, mais aucune traduction n'est fournie à ce jour.
+- Il n'y a ni musique, ni bruitages, ni doublage : l'ambiance repose uniquement sur la direction artistique, la palette sombre, les effets visuels et les textes.
+- L'accessibilité est limitée au confort visuel de base (contrastes, cibles tactiles généreuses, taille de texte lisible) : pas de mode daltonisme dédié, pas de remappage des commandes, pas de retour haptique avancé ni d'audiodescription.
+- Aucun tutoriel interactif séparé n'est proposé ; la prise en main s'appuie sur le briefing de mission et les indications contextuelles de l'interface de bataille.
+
+### Qualité, tests et performance
+
+- La couverture automatisée comprend 121 tests unitaires `:core`, 4 tests d'intégration de campagne, 8 tests unitaires `:app`, 2 parcours E2E instrumentés et 11 mutants ciblés. Les tests de mutation ne couvrent qu'un échantillon volontaire du moteur, pas l'ensemble du code.
+- Les E2E tournent sur un émulateur API 36 sans interface et couvrent deux parcours critiques (campagne et escarmouche), pas chaque écran ni chaque objectif de mission. Sur cet environnement, les clics sont appliqués directement aux vues afin d'éviter que SystemUI (barre des tâches, volet) ne capte l'injection tactile ; l'ergonomie réelle des gestes et la précision tactile ne sont donc pas validées par la CI.
+- Aucun test de performance, de consommation batterie, de mémoire ou de tenue sur session longue (plusieurs heures) n'est automatisé ; le jeu n'a pas été profilé sur une large gamme d'appareils bas de gamme.
+- Le contrôle qualité continu repose sur la CI, le lint, les tests et CodeQL ; aucun audit de sécurité externe ni test d'intrusion n'a été réalisé.
+
+### Sécurité et vie privée
+
+- L'APK de debug est débuggable et auto-signé : il expose davantage de surface de diagnostic qu'une build de release et ne doit pas être utilisé pour une diffusion publique.
+- Aucune donnée n'est collectée ou transmise et aucune permission Android n'est demandée ; en contrepartie, il n'existe ni compte, ni télémétrie, ni mécanisme de secours ou de restauration à distance en cas de perte de l'appareil.
+- Les protections contre la triche ne sont pas un objectif de cette version solo hors-ligne ; la sauvegarde locale peut être modifiée par un utilisateur disposant d'un accès privilégié à l'appareil.
 
 ## Licence
 
