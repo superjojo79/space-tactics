@@ -26,6 +26,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.spacetactics.app.data.CampaignStore
 import com.spacetactics.app.ui.BattleScreen
+import com.spacetactics.app.ui.GuideContent
 import com.spacetactics.app.ui.HudButton
 import com.spacetactics.app.ui.Palette
 import com.spacetactics.app.ui.StarfieldView
@@ -305,6 +306,11 @@ class MainActivity : ComponentActivity() {
         menu.addView(label("Bataille libre : objectif, biome, faction, difficulté, carte, densité et graine", 10.5f, Palette.MUTED).apply {
             setPadding(dp(3f), dp(4f), dp(3f), dp(6f))
         })
+        val guideBtn = button("TUTORIEL & LÉGENDE", HudButton.Kind.GHOST, 1f) { showGuide() }
+        guideBtn.tag = "btn_guide"
+        guideBtn.minimumHeight = dp(32f)
+        menu.addView(guideBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        menu.addView(vSpace(4))
         if (saved != null) {
             val wipe = button("EFFACER LA SAUVEGARDE", HudButton.Kind.GHOST, 1f) {
                 confirmDialog(
@@ -323,6 +329,41 @@ class MainActivity : ComponentActivity() {
         menu.addView(vSpace(5))
         menu.addView(label("Version ${BuildConfig.VERSION_NAME}  ·  Hors-ligne  ·  Aucune permission", 9f, Palette.DIM).apply { gravity = Gravity.CENTER })
 
+        setScreen(root)
+    }
+
+    // ---------------------------------------------------------------------
+    // Tutoriel et légende
+    // ---------------------------------------------------------------------
+
+    private fun showGuide() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(10f), dp(18f), dp(8f))
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        root.addView(top)
+        val back = HudButton(this, "‹ MENU", HudButton.Kind.GHOST) { showMainMenu() }.apply {
+            tag = "btn_guide_back"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            minimumHeight = dp(30f)
+            setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
+        }
+        top.addView(back)
+        top.addView(hSpace(10))
+        top.addView(heading("TUTORIEL & LÉGENDE", 22f))
+        top.addView(hSpace(10))
+        top.addView(
+            label("Tous les éléments du jeu, du plateau aux achats", 10.5f, Palette.MUTED, bold = true, letterSpacing = 0.05f),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { gravity = Gravity.END }
+        )
+        root.addView(vSpace(6))
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            isFillViewport = true
+        }
+        scroll.addView(GuideContent.build(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setScreen(root)
     }
 
@@ -685,6 +726,22 @@ class MainActivity : ComponentActivity() {
         content.addView(label("DÉVELOPPEMENT — ${state.faction.baseLabel.uppercase()}", 10f, Palette.MUTED, bold = true, letterSpacing = 0.11f).apply {
             setPadding(dp(2f), 0, 0, dp(5f))
         })
+        val legend = panel(10f, Palette.PANEL_LIGHT, Palette.BORDER).apply {
+            setPadding(dp(11f), dp(7f), dp(11f), dp(7f))
+        }
+        legend.addView(label("COMPRENDRE LES RESSOURCES", 9.5f, Palette.CYAN, bold = true, letterSpacing = 0.08f))
+        legend.addView(label(
+            "CR Crédits : modules et recrutement · AL Alliages : modules, recherches et recrutement · " +
+                "XE Xénon : modules avancés et recherches · SC Science : recherches uniquement, gagnée en missions et au Laboratoire.",
+            10f, Palette.MUTED
+        ).apply {
+            setLineSpacing(dp(1f).toFloat(), 1.03f)
+            maxLines = 3
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        content.addView(legend, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(8f)
+        })
         val modules = BaseModule.values()
         for (pair in modules.toList().chunked(2)) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -718,8 +775,11 @@ class MainActivity : ComponentActivity() {
         titleRow.addView(heading(module.label.uppercase(), 19f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         titleRow.addView(label("NIV. $level/${CampaignContent.MAX_MODULE_LEVEL}", 11f, Palette.CYAN, bold = true, mono = true))
         card.addView(vSpace(4))
-        card.addView(label(module.effectLabel, 11.5f, Palette.AMBER, bold = true))
-        card.addView(label(module.description, 11f, Palette.MUTED).apply { maxLines = 3; setLineSpacing(dp(1f).toFloat(), 1.03f) })
+        card.addView(label("ACTUEL — ${moduleEffectAtLevel(module, level)}", 10.5f, Palette.AMBER, bold = true))
+        if (cost != null) {
+            card.addView(label("NIV. ${level + 1} — ${moduleEffectAtLevel(module, level + 1)}", 10.5f, Palette.GREEN, bold = true))
+        }
+        card.addView(label(module.description, 10.5f, Palette.MUTED).apply { maxLines = 3; setLineSpacing(dp(1f).toFloat(), 1.03f) })
         card.addView(vSpace(5))
         if (cost == null) {
             card.addView(label("Niveau maximal atteint", 10.5f, Palette.GREEN, bold = true, mono = true))
@@ -732,10 +792,24 @@ class MainActivity : ComponentActivity() {
             val prereqOk = module == BaseModule.COMMAND || state.modules.command >= target
             val affordable = state.resources.canAfford(cost)
             card.addView(label("NIV. $target : ${formatCost(cost)}", 10.5f, if (affordable) Palette.TEXT else Palette.RED, bold = true, mono = true))
+            val reason = when {
+                !prereqOk -> "Blocage : le QG doit d'abord atteindre le niveau $target."
+                !affordable -> "Ressources insuffisantes : il manque ${missingResourcesText(state.resources, cost)}."
+                else -> "Prêt : l'amélioration s'applique immédiatement à toute l'escouade."
+            }
+            card.addView(label(reason, 10f, when {
+                !prereqOk || !affordable -> Palette.RED
+                else -> Palette.GREEN
+            }, bold = true).apply {
+                setLineSpacing(dp(1f).toFloat(), 1.02f)
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
             val up = HudButton(
                 this,
                 when {
                     !prereqOk -> "QG NIV. $target REQUIS"
+                    !affordable -> "RESSOURCES INSUFFISANTES"
                     else -> "AMÉLIORER LE MODULE"
                 },
                 HudButton.Kind.PRIMARY
@@ -744,12 +818,32 @@ class MainActivity : ComponentActivity() {
             }.apply {
                 tag = "btn_upgrade_${module.name}"
                 isEnabled = prereqOk && affordable
-                textSize = 11.5f
+                textSize = 11f
                 minimumHeight = dp(36f)
+                setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
             }
             card.addView(up, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5f) })
         }
         return card
+    }
+
+    private fun moduleEffectAtLevel(module: BaseModule, level: Int): String {
+        val bonus = (level - 1).coerceAtLeast(0)
+        return when (module) {
+            BaseModule.COMMAND -> "Récompenses de mission +${bonus * 10} %"
+            BaseModule.BARRACKS -> "Effectif maximal : ${4 + bonus * 2} opérateurs"
+            BaseModule.WORKSHOP -> "Équipement Mk ${UnitCatalog.romain(level.coerceIn(1, CampaignContent.MAX_MODULE_LEVEL))} : +$bonus dégâts à distance, +$bonus armure"
+            BaseModule.LABORATORY -> "Science gagnée +${bonus * 25} %"
+        }
+    }
+
+    private fun missingResourcesText(resources: Resources, cost: Resources): String {
+        val missing = mutableListOf<String>()
+        if (cost.credits > resources.credits) missing += "${cost.credits - resources.credits} CR"
+        if (cost.alloys > resources.alloys) missing += "${cost.alloys - resources.alloys} AL"
+        if (cost.xenon > resources.xenon) missing += "${cost.xenon - resources.xenon} XE"
+        if (cost.science > resources.science) missing += "${cost.science - resources.science} SC"
+        return missing.joinToString(" · ")
     }
 
     // ---------------------------------------------------------------------
@@ -764,6 +858,22 @@ class MainActivity : ComponentActivity() {
             "${state.faction.researchLabel.uppercase()}  ·  ${state.researched.size}/${factionTechs.size} technologies acquises  ·  la science provient des missions et du Laboratoire",
             10f, Palette.MUTED, bold = true, letterSpacing = 0.05f
         ).apply { setPadding(dp(2f), 0, 0, dp(6f)) })
+        val legend = panel(10f, Palette.PANEL_LIGHT, Palette.BORDER).apply {
+            setPadding(dp(11f), dp(7f), dp(11f), dp(7f))
+        }
+        legend.addView(label("COMMENT RECHERCHER", 9.5f, Palette.AMBER, bold = true, letterSpacing = 0.08f))
+        legend.addView(label(
+            "Une technologie est immédiate et définitive : son effet s'applique aussitôt à toute l'escouade. " +
+                "Les prérequis doivent être acquis avant de la lancer. SC Science : missions et Laboratoire · AL Alliages et XE Xénon : missions.",
+            10f, Palette.MUTED
+        ).apply {
+            setLineSpacing(dp(1f).toFloat(), 1.03f)
+            maxLines = 3
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        content.addView(legend, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(8f)
+        })
         val techs = factionTechs
         for (pair in techs.chunked(2)) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -797,9 +907,26 @@ class MainActivity : ComponentActivity() {
         card.addView(label(def.description, 10.5f, Palette.MUTED).apply { maxLines = 2; setLineSpacing(dp(1f).toFloat(), 1.02f) })
         card.addView(vSpace(4))
         val prereqNames = def.prerequisites.mapNotNull { ResearchCatalog.byId(it)?.name }
+        val missingPrereqNames = def.prerequisites.filter { it !in state.researched }.mapNotNull { ResearchCatalog.byId(it)?.name }
         val prereqText = if (prereqNames.isEmpty()) "Aucun prérequis" else "Prérequis : ${prereqNames.joinToString(", ")}"
         card.addView(label(prereqText, 10f, if (available || owned) Palette.DIM else Palette.RED, mono = false).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
         card.addView(label("Coût : ${formatCost(def.cost)}", 10.5f, if (affordable || owned) Palette.TEXT else Palette.RED, bold = true, mono = true))
+        val statusText = when {
+            owned -> "Effet actif sur toute l'escouade."
+            !available -> "Débloquez d'abord : ${missingPrereqNames.joinToString(", ")}."
+            !affordable -> "Ressources insuffisantes : il manque ${missingResourcesText(state.resources, def.cost)}."
+            else -> "Recherche immédiate : l'effet s'applique aussitôt à toute l'escouade."
+        }
+        val statusColor = when {
+            owned -> Palette.GREEN
+            !available || !affordable -> Palette.RED
+            else -> Palette.GREEN
+        }
+        card.addView(label(statusText, 10f, statusColor, bold = true).apply {
+            setLineSpacing(dp(1f).toFloat(), 1.02f)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
         val btn = HudButton(
             this,
             when {
@@ -835,9 +962,41 @@ class MainActivity : ComponentActivity() {
         topRow.addView(label("Les 4 meilleurs éléments sont déployés.", 10.5f, Palette.MUTED))
         content.addView(vSpace(6))
 
+        val recruitCost = Resources(credits = UnitCatalog.RECRUIT_COST_CREDITS, alloys = UnitCatalog.RECRUIT_COST_ALLOYS)
+        val recruitInfo = panel(10f, Palette.PANEL_LIGHT, Palette.BORDER).apply {
+            setPadding(dp(11f), dp(7f), dp(11f), dp(7f))
+        }
+        recruitInfo.addView(label("RECRUTEMENT  ·  ${UnitCatalog.RECRUIT_COST_CREDITS} CR + ${UnitCatalog.RECRUIT_COST_ALLOYS} AL", 9.5f, Palette.AMBER, bold = true, letterSpacing = 0.06f))
+        recruitInfo.addView(label(
+            "La recrue rejoint l'escouade au niveau 1. Seuls les 4 meilleurs éléments (niveau puis XP) partent en mission. " +
+                "La Caserne augmente l'effectif maximal : niveau 2 → 6 places, niveau 3 → 8 places.",
+            10f, Palette.MUTED
+        ).apply {
+            setLineSpacing(dp(1f).toFloat(), 1.03f)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        val recruitStatus = when {
+            state.roster.size >= engine.maxRoster() && engine.maxRoster() >= 8 ->
+                "Effectif maximal atteint (${state.roster.size}/8) : plus aucune recrue possible." to Palette.RED
+            state.roster.size >= engine.maxRoster() ->
+                "Effectif complet (${state.roster.size}/${engine.maxRoster()}) : améliorez la Caserne pour recruter." to Palette.RED
+            !state.resources.canAfford(recruitCost) ->
+                "Ressources insuffisantes : il manque ${missingResourcesText(state.resources, recruitCost)}." to Palette.RED
+            else ->
+                "Ressources suffisantes : choisissez une classe ci-dessous." to Palette.GREEN
+        }
+        recruitInfo.addView(label(recruitStatus.first, 10f, recruitStatus.second, bold = true).apply {
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        content.addView(recruitInfo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(7f)
+        })
+
         val rosterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         content.addView(rosterRow)
-        rosterRow.addView(label("RECRUTEMENT  ·  ${UnitCatalog.RECRUIT_COST_CREDITS} CR + ${UnitCatalog.RECRUIT_COST_ALLOYS} AL", 10.5f, Palette.AMBER, bold = true, mono = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        rosterRow.addView(label("RECRUTER UNE CLASSE", 10.5f, Palette.AMBER, bold = true, mono = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val recruitButtons = mutableListOf<HudButton>()
         for (cls in UnitCatalog.classesFor(state.faction)) {
             if (recruitButtons.isNotEmpty()) rosterRow.addView(hSpace(4))
@@ -853,7 +1012,27 @@ class MainActivity : ComponentActivity() {
             rosterRow.addView(btn)
             recruitButtons += btn
         }
-        content.addView(vSpace(7))
+        content.addView(vSpace(8))
+
+        val classes = UnitCatalog.classesFor(state.faction)
+        content.addView(label("RÔLE DES CLASSES RECRUTABLES", 10f, Palette.MUTED, bold = true, letterSpacing = 0.09f).apply {
+            setPadding(dp(2f), 0, 0, dp(4f))
+        })
+        for (pair in classes.chunked(2)) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (index in pair.indices) {
+                row.addView(buildClassPreview(engine, pair[index]), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    if (index > 0) marginStart = dp(8f)
+                })
+            }
+            content.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(6f)
+            })
+        }
+        content.addView(vSpace(2))
+        content.addView(label("OPÉRATEURS  ·  LES 4 MEILLEURS SONT DÉPLOYÉS", 10f, Palette.MUTED, bold = true, letterSpacing = 0.09f).apply {
+            setPadding(dp(2f), 0, 0, dp(4f))
+        })
 
         val sorted = state.roster.sortedWith(compareByDescending<com.spacetactics.core.campaign.RosterUnit> { it.level }.thenByDescending { it.xp }.thenBy { it.id })
         for (pair in sorted.chunked(2)) {
@@ -875,6 +1054,35 @@ class MainActivity : ComponentActivity() {
 
     private inner class Space(activity: Activity) : View(activity)
 
+    private fun buildClassPreview(engine: CampaignEngine, cls: UnitClass): View {
+        val unit = UnitCatalog.playerUnit(cls, 1, "Aperçu", 1, engine.doctrine(), engine.equipmentTier())
+        val accent = classAccent(cls)
+        val card = panel(10f, Palette.PANEL_LIGHT, Palette.BORDER).apply {
+            setPadding(dp(11f), dp(7f), dp(11f), dp(7f))
+        }
+        val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        card.addView(titleRow)
+        titleRow.addView(heading(cls.label.uppercase(), 14f, accent), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        titleRow.addView(label("NIV. 1", 9f, Palette.DIM, bold = true, mono = true))
+        card.addView(label(
+            "${unit.maxHp} PV  ·  ARM ${unit.armor}  ·  VISÉE ${unit.aim}  ·  MVT ${unit.mobility}",
+            9.5f, Palette.MUTED, bold = true, mono = true
+        ))
+        val weapon = unit.weapon
+        card.addView(label("${weapon.name} — ${weapon.minDamage}-${weapon.maxDamage} DGT · portée ${weapon.range}", 10f, Palette.TEXT).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        unit.ability?.let { ability ->
+            card.addView(label("${ability.label} — ${ability.hint}", 10f, Palette.AMBER).apply {
+                maxLines = 2
+                setLineSpacing(dp(1f).toFloat(), 1.02f)
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+        }
+        return card
+    }
+
     private fun buildRosterCard(
         engine: CampaignEngine,
         unit: com.spacetactics.core.campaign.RosterUnit,
@@ -891,7 +1099,7 @@ class MainActivity : ComponentActivity() {
         card.addView(vSpace(4))
         card.addView(label("XP ${unit.xp} / $nextXp  ·  PV +${(unit.level - 1) * 2}  ·  VISÉE +${(unit.level - 1) * 3}", 10.5f, Palette.MUTED, mono = true))
         card.addView(vSpace(4))
-        card.addView(label("Déployé avec ${UnitCatalog.playerUnit(unit.cls, 1, unit.name, unit.level, engine.doctrine(), engine.equipmentTier()).weapon.name}", 10f, Palette.DIM).apply {
+        card.addView(label("Équipé de ${UnitCatalog.playerUnit(unit.cls, 1, unit.name, unit.level, engine.doctrine(), engine.equipmentTier()).weapon.name}", 10f, Palette.DIM).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         })

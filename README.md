@@ -8,6 +8,18 @@ Interface intégralement en français, jeu hors-ligne, sans publicité, sans tra
 
 ![Menu principal](docs/screenshots/menu.png)
 ![Bataille tactique](docs/screenshots/battle.png)
+![Tutoriel et légende](docs/screenshots/guide.png)
+![Tir animé sur le plateau](docs/screenshots/shot.png)
+
+## Résumé de la version 1.2.0
+
+Cette mise à jour rend le jeu plus lisible au quotidien : on comprend ce que fait chaque action, chaque achat et chaque ressource, et chaque tir se voit sur le plateau.
+
+- **Tutoriel & légende intégrés** : un écran « TUTORIEL & LÉGENDE » accessible depuis le menu, et un bouton « ? AIDE » en bataille qui rouvre la même fiche en superposition. Six sections : objectif et déroulement, légende du plateau, actions de combat, base, ressources et achats, campagne et escarmouche, conseils tactiques.
+- **Actions de combat plus lisibles** : la barre d'action sous la carte devient six grandes tuiles (TIRER, capacité de classe, ALERTE, À COUVERT, CAMOUFLAGE, PASSER) avec le détail de l'effet et, si l'action est indisponible, la raison exacte (déjà tiré ce tour, plus de PA, en vue adverse, impossible de se cacher…).
+- **Tirs visibles** : chaque tir, allié comme ennemi, est animé sur le plateau (trait de tir, flash de bouche, impact) avec son résultat affiché directement à l'écran (RATÉ, BOUCLIER, ÉLIMINÉ, CRITIQUE, dégâts, relais détruit).
+- **Achats et recherche expliqués** : en base, le panneau « COMPRENDRE LES RESSOURCES » et les cartes de modules affichent le niveau actuel, le niveau suivant, le coût et la raison d'un éventuel blocage ; la recherche indique l'effet actif, la technologie à débloquer ou les ressources manquantes ; l'escouade détaille le rôle des classes recrutables avant l'achat.
+- **Sélection en combat simplifiée** : un appui sur un opérateur le sélectionne directement ; la tuile TIRER (ou la capacité) arme le ciblage et devient ANNULER tant que le mode est actif.
 
 ## Résumé de la version 1.1.0
 
@@ -22,6 +34,7 @@ Cette mise à jour transforme Space Tactics en trois campagnes distinctes dans u
 
 ## Sommaire
 
+- [Résumé de la version 1.2.0](#résumé-de-la-version-120)
 - [Résumé de la version 1.1.0](#résumé-de-la-version-110)
 - [Fonctionnalités](#fonctionnalités)
 - [Règles de bataille](#règles-de-bataille)
@@ -88,10 +101,15 @@ L'IA n'est pas un script de patrouille : chaque hostile planifie son tour à par
 - Aucune triche : l'IA utilise les mêmes règles de portée, de couverture et de ligne de vue que le joueur.
 - Déterministe pour une graine donnée, ce qui rend les parties reproductibles et testables.
 
-### Ergonomie
+### Ergonomie et aide en jeu
 
 - Mode paysage verrouillé, plein écran immersif, thème sombre spatial à fort contraste.
 - Écran de création de campagne compact : 3 cartes de faction (doctrine, atouts, base et laboratoire), 3 difficultés avec ressources de départ affichées, champ graine.
+- Écran TUTORIEL & LÉGENDE accessible depuis le menu, en six sections : objectif et déroulement, légende du plateau, actions de combat, base, ressources et achats, campagne et escarmouche, conseils tactiques. Le bouton « ? AIDE » rouvre cette fiche en superposition pendant la bataille.
+- Barre d'action en six tuiles sous le plateau (TIRER, capacité de classe, ALERTE, À COUVERT, CAMOUFLAGE, PASSER) : chaque tuile affiche l'effet chiffré de l'action et, si elle est indisponible, la raison exacte du blocage.
+- Fiche d'unité permanente (PV, armure, visée, mobilité, niveau, arme, capacité), panneau REPÈRES DE COMBAT et journal de combat ; un appui sélectionne directement l'opérateur, le mode ciblage s'arme et s'annule avec la même tuile.
+- Tirs animés sur le plateau : trait de tir, flash de bouche, onde d'impact et libellé de résultat (RATÉ, BOUCLIER, ÉLIMINÉ, CRITIQUE, dégâts, relais détruit), pour les opérateurs comme pour les hostiles.
+- Explications dans les écrans de gestion : panneau COMPRENDRE LES RESSOURCES, cartes de modules avec niveau actuel, niveau suivant, coût et raison de blocage, statut détaillé sur chaque technologie, rôle des classes recrutables et profil des opérateurs.
 - Cibles tactiles généreuses, textes lisibles, aucune dépendance à une résolution précise.
 - Aucune permission, aucun compte, aucune connexion réseau : le jeu fonctionne en avion.
 - Sauvegarde locale versionnée (v2) avec migration automatique des sauvegardes v1 et validation défensive à la lecture.
@@ -250,7 +268,9 @@ Chaque faction dispose de son propre arbre de 10 technologies. Les prérequis et
 
 ![Base et opérations](docs/screenshots/base.png)
 ![Recherche scientifique](docs/screenshots/research.png)
+![Escouade humaine](docs/screenshots/squad.png)
 ![Briefing de mission](docs/screenshots/briefing.png)
+![Aide de combat en superposition](docs/screenshots/battle_guide.png)
 
 ## Escarmouche et générateur procédural
 
@@ -289,16 +309,16 @@ Interface tactile, pensée pour être jouée à deux mains en paysage.
 
 | Action | Geste |
 |---|---|
-| Sélectionner une unité | Appui sur l'unité ou sur son marqueur |
-| Déplacer | Appui sur une case accessible en surbrillance |
-| Attaquer | Bouton ATTAQUER, puis appui sur un hostile avec badge de chances |
-| Grenade / capacité de zone | Bouton CAPACITÉ, appui sur la zone cible, second appui pour confirmer |
-| Capacité sur allié | Bouton CAPACITÉ, appui sur l'allié à portée (Nano-réparation) |
-| Overwatch | Bouton OVERWATCH (exige aucun tir effectué) |
-| Se mettre à couvert | Bouton À COUVERT |
-| Se cacher | Bouton SE CACHER |
-| Passer l'unité | Bouton PASSER |
+| Sélectionner une unité | Appui sur l'opérateur sur le plateau ou sur son marqueur ; la fiche de droite affiche ses caractéristiques |
+| Déplacer | Appui sur une case accessible en surbrillance (1 PA par déplacement, 2 PA par tour) |
+| Attaquer | Tuile TIRER, puis appui sur un hostile cerclé avec son pourcentage ; la même tuile devient ANNULER pour désarmer le ciblage |
+| Capacité de classe | Tuile de capacité (GRENADE, TIR CALIBRÉ, NANO-RÉPARATION, MARQUAGE) puis appui sur la cible ; second appui pour confirmer une zone |
+| Alerte (Overwatch) | Tuile ALERTE (exige de ne pas avoir déjà tiré) |
+| Se mettre à couvert | Tuile À COUVERT (+20 défense, termine l'unité) |
+| Se camoufler | Tuile CAMOUFLAGE (impossible si un hostile est en vue à 8 cases ou moins) |
+| Passer l'unité | Tuile PASSER |
 | Finir le tour | Bouton FIN DE TOUR ; l'IA joue ensuite ses actions |
+| Consulter l'aide | Bouton « ? AIDE » au-dessus du plateau, ou « TUTORIEL & LÉGENDE » depuis le menu principal |
 | Interagir | Appui sur un relais, un terminal ou la zone d'extraction selon l'objectif |
 | Quitter la mission | Bouton QUITTER puis confirmation ; en campagne, retour au briefing sans perte de la progression sauvegardée |
 
@@ -318,9 +338,9 @@ SpaceTactic/
 │       └── campaign/                  # campagne, modules, recherches, sauvegarde
 ├── app/                               # Android natif (Activity + Views + Canvas)
 │   └── src/main/java/com/spacetactics/app/
-│       ├── MainActivity.kt            # menu, QG, briefing, escarmouche, rapports
+│       ├── MainActivity.kt            # menu, guide, QG, briefing, escarmouche, rapports
 │       ├── data/CampaignStore.kt      # codec JSON v2, migration v1 + SharedPreferences
-│       └── ui/                        # UiKit, TacticalMapView, BattleScreen
+│       └── ui/                        # UiKit, TacticalMapView, BattleScreen, GuideUi
 ├── scripts/mutation-test.py           # tests de mutation ciblés sur :core
 ├── docs/                              # architecture et game design
 └── .github/workflows/                 # CI, sécurité, Dependabot
@@ -329,7 +349,8 @@ SpaceTactic/
 Principes directeurs :
 
 - Toute la logique de jeu vit dans `:core`, testable sur JVM sans émulateur.
-- `:app` ne fait que de la présentation et de la persistance ; aucun calcul de règle n'y est dupliqué.
+- `:app` ne fait que de la présentation et de la persistance ; aucun calcul de règle n'y est dupliqué. Chaque tir résolu produit un `ShotEvent` dans `:core` (tireur, cible, touche, critique, dégâts, bouclier, élimination, objectif) que l'interface consomme pour jouer l'animation sur le plateau.
+- Le guide « TUTORIEL & LÉGENDE » est construit par `GuideUi.kt` et partagé entre l'écran du menu et l'aide en bataille.
 - L'état de bataille est une structure de données sérialisable et déterministe pour une graine donnée.
 - Le codec de sauvegarde est versionné (v2), valide la faction, les classes du roster et les technologies de la faction, borne les valeurs numériques et rejette les données corrompues sans planter ; une sauvegarde v1 sans faction est migrée automatiquement vers l'Arche humaine.
 
@@ -384,7 +405,7 @@ L'émulateur doit être en paysage (ou en rotation automatique) ; l'activité im
 | Unitaires `:core` | Règles de bataille, couverture, tirs, overwatch, camouflage, capacités, explosions en chaîne, objectifs, génération, IA (dont commandant et ombre humains), campagnes des 3 factions, arbres technologiques, doctrines, recrutement, économie | 132 tests |
 | Intégration `:core` | Parcours complet des 8 missions de l'Arche avec génération et IA réelles, parcours complet des campagnes Essaim du Voile et Légion Cendrée, reprise après défaite, effet des améliorations et recherches, escarmouche paramétrée | 5 tests |
 | Unitaires `:app` | Codec de sauvegarde JSON : aller-retour des 3 factions, version, migration v1, faction ou roster étrangers rejetés, recherches filtrées, données invalides, bornage, collisions d'identifiants | 13 tests |
-| Instrumentés E2E `:app` | Parcours campagne humaine complet (menu → QG → onglets → briefing → bataille → tour ennemi → abandon → persistance), parcours des campagnes Essaim du Voile et Légion Cendrée (sélection de faction → arbre de recherche propre → classe propre → persistance) et lancement/abandon d'escarmouche | 4 tests |
+| Instrumentés E2E `:app` | Parcours campagne humaine complet (menu → tutoriel & légende → QG → onglets → briefing → bataille → aide de combat → ciblage → tour ennemi → abandon → persistance), parcours des campagnes Essaim du Voile et Légion Cendrée (sélection de faction → arbre de recherche propre → classe propre → persistance) et lancement/abandon d'escarmouche | 4 tests |
 | Mutation `:core` | 13 régressions volontaires sur couverts, visée, camouflage, grenades, explosions, XP, coûts, caserne, génération, doctrine et recrutement par faction | 13 mutants |
 
 Les tests de mutation sont déterministes, restaurés systématiquement (`finally`) et produisent `build/reports/mutation/mutation-report.{json,md}`. La CI échoue si un mutant survit ou si une cible de mutation a disparu.
@@ -417,7 +438,7 @@ Voir [SECURITY.md](SECURITY.md) et [PRIVACY.md](PRIVACY.md).
 
 ## Limites connues
 
-Cette version 1.1.0 ajoute trois campagnes jouables par faction et reste complète et jouable de bout en bout, mais elle demeure un jalon perfectible : les limites ci-dessous sont connues et assumées.
+Cette version 1.2.0 ajoute le tutoriel et la légende, les explications d'actions et d'achats, la barre d'action en tuiles et les tirs animés ; elle reste complète et jouable de bout en bout, mais demeure un jalon perfectible : les limites ci-dessous sont connues et assumées.
 
 ### Distribution et plateforme
 
@@ -450,7 +471,8 @@ Cette version 1.1.0 ajoute trois campagnes jouables par faction et reste complè
 - L'interface est exclusivement en français et les textes sont pour l'essentiel intégrés au code Kotlin ; ils ne sont pas encore externalisés dans `strings.xml`. L'architecture permet l'internationalisation, mais aucune traduction n'est fournie à ce jour.
 - Il n'y a ni musique, ni bruitages, ni doublage : l'ambiance repose uniquement sur la direction artistique, la palette sombre, les effets visuels et les textes.
 - L'accessibilité est limitée au confort visuel de base (contrastes, cibles tactiles généreuses, taille de texte lisible) : pas de mode daltonisme dédié, pas de remappage des commandes, pas de retour haptique avancé ni d'audiodescription.
-- Aucun tutoriel interactif séparé n'est proposé ; la prise en main s'appuie sur le briefing de mission et les indications contextuelles de l'interface de bataille.
+- Le tutoriel est un guide consultable (menu principal et bouton « ? AIDE » en bataille) : il décrit toutes les mécaniques, mais il n'existe pas encore de tutoriel interactif pas-à-pas qui déclenche les actions lors d'une première campagne.
+- L'animation de tir dure 650 ms par tir résolu et ne peut pas être désactivée dans les options ; en phase ennemie, elle allonge d'autant chaque tir de l'IA.
 
 ### Qualité, tests et performance
 

@@ -789,6 +789,12 @@ class BattleEngineTest {
         assertTrue(enMiss.moveUnit(1, Pos(3, 1)).success)
         assertEquals(10, enMiss.unit(1)!!.hp)
         assertFalse(enMiss.unit(2)!!.overwatch)
+        val reaction = en.consumeLastShot()
+        assertNotNull(reaction)
+        assertEquals(Team.ENEMY, reaction!!.attackerTeam)
+        assertTrue(reaction.hit)
+        assertEquals(Pos(5, 1), reaction.from)
+        assertEquals(Pos(2, 1), reaction.to)
     }
 
     @Test
@@ -879,6 +885,17 @@ class BattleEngineTest {
         assertEquals(0, e.unit(1)!!.ap)
         assertTrue(e.unit(1)!!.shootUsed)
         assertEquals(0, e.unit(1)!!.kills)
+        // Le tir résolu est exposé une fois pour l'animation d'interface.
+        val shot = e.consumeLastShot()
+        assertNotNull(shot)
+        assertEquals(Pos(1, 1), shot!!.from)
+        assertEquals(Pos(4, 1), shot.to)
+        assertEquals(Team.PLAYER, shot.attackerTeam)
+        assertTrue(shot.hit)
+        assertEquals(4, shot.damage)
+        assertFalse(shot.killed)
+        assertFalse(shot.objective)
+        assertNull(e.consumeLastShot())
         // Un seul tir par tour.
         val before = snapshot(e)
         assertFalse(e.shoot(1, 2).success)
@@ -903,6 +920,11 @@ class BattleEngineTest {
         assertTrue(e.shoot(1, 2).success)
         assertEquals(10, e.unit(2)!!.hp)
         assertTrue(e.unit(1)!!.shootUsed)
+        val missShot = e.consumeLastShot()
+        assertNotNull(missShot)
+        assertFalse(missShot!!.hit)
+        assertEquals(0, missShot.damage)
+        assertEquals(Pos(5, 1), missShot.to)
         // Le couvert côté attaquant (4,1) encaisse 2 points d'usure.
         val cover = e.state.map.get(Pos(4, 1))
         assertEquals(3, cover.hp)
@@ -968,6 +990,12 @@ class BattleEngineTest {
         assertEquals(10, e.unit(2)!!.hp)
         assertEquals(0, e.unit(2)!!.shieldLeft)
         assertTrue(e.state.log.any { it.contains("bouclier") })
+        val shieldShot = e.consumeLastShot()
+        assertNotNull(shieldShot)
+        assertTrue(shieldShot!!.hit)
+        assertTrue(shieldShot.shielded)
+        assertEquals(0, shieldShot.damage)
+        assertFalse(shieldShot.killed)
     }
 
     @Test
@@ -990,6 +1018,11 @@ class BattleEngineTest {
         assertTrue(e.state.resultReason.contains("élimin", ignoreCase = true))
         assertTrue(e.state.log.any { it.contains("VICTOIRE") })
         assertEquals(1, e.reports().single().kills)
+        val killShot = e.consumeLastShot()
+        assertNotNull(killShot)
+        assertTrue(killShot!!.hit)
+        assertTrue(killShot.killed)
+        assertTrue(killShot.damage >= 4)
 
         // VICTOIRE n'est jamais écrasée.
         val reason = e.state.resultReason
@@ -1068,6 +1101,13 @@ class BattleEngineTest {
         assertEquals(0, e.unit(1)!!.ap)
         assertTrue(e.unit(1)!!.shootUsed)
         assertEquals(Phase.PLAYER, e.state.phase)
+        val objectiveShot = e.consumeLastShot()
+        assertNotNull(objectiveShot)
+        assertTrue(objectiveShot!!.hit)
+        assertTrue(objectiveShot.objective)
+        assertEquals(Pos(4, 1), objectiveShot.to)
+        assertEquals(4, objectiveShot.damage)
+        assertFalse(objectiveShot.killed)
 
         // Second tour : le relais est détruit et la mission SABOTAGE est remportée.
         e.unit(1)!!.ap = 2

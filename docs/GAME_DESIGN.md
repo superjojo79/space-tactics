@@ -292,6 +292,24 @@ L'escarmouche expose ces paramètres dans une interface dédiée, avec aperçu d
 - Thème sombre à contraste élevé, police monospace pour les chiffres, accents cyan/ambre/rouge pour hiérarchiser l'information.
 - Aucune mécanique de temps réel : le joueur peut réfléchir sans pression.
 
+### Barre d'action en tuiles
+
+La barre sous le plateau comporte six tuiles de même largeur : TIRER, la capacité de la classe (GRENADE, TIR CALIBRÉ, NANO-RÉPARATION ou MARQUAGE), ALERTE, À COUVERT, CAMOUFLAGE et PASSER. Chaque tuile affiche un titre court et un détail chiffré (dégâts, portée, PA, bonus) sur deux à trois lignes ; quand l'action est indisponible, le détail est remplacé par la raison exacte (« Déjà tiré ce tour », « Plus de PA », « En vue adverse / Impossible de se cacher », « Termine l'unité »…). La tuile active (mode ciblage ou capacité) passe en surbrillance et change de libellé : TIRER devient ANNULER, la capacité affiche ANNULER avec « Annulez le ciblage de … ». Pendant une animation de tir ou la phase ennemie, toutes les tuiles sont grisées avec « Tir en cours… » ou « Tour ennemi ».
+
+Un appui sur un opérateur du plateau ou sur son marqueur dans la fiche le sélectionne directement. La fiche latérale affiche en permanence PV, armure, visée, mobilité, niveau, arme, capacité et un rappel contextuel des actions possibles, suivi du panneau REPÈRES DE COMBAT (règles essentielles et raison d'un éventuel blocage) et du journal de combat.
+
+### Tirs animés
+
+Chaque tir résolu par le moteur produit un événement de tir (`ShotEvent`) que l'interface rejoue sur le plateau pendant 650 ms : flash de bouche du tireur, trait lumineux progressant vers la cible (cyan pour les opérateurs, rouge pour les hostiles, ambre pour les relais), onde d'impact et éclats, puis libellé de résultat au-dessus de la cible : « RATÉ », « BOUCLIER », « ÉLIMINÉ », « CRITIQUE -X », « -X PV », « RELAIS -X » ou « RELAIS DÉTRUIT ». Les touches sont ignorées pendant l'animation et les tuiles affichent « Tir en cours… » ; le résultat chiffré est déjà appliqué dans l'état, l'animation ne fait que le montrer. Les tirs d'alerte (Overwatch) des deux camps passent par la même animation.
+
+### Tutoriel, légende et explications des achats
+
+Le jeu ne suppose aucune connaissance préalable de XCOM. Trois niveaux d'explication coexistent :
+
+1. **Le guide « TUTORIEL & LÉGENDE »** (menu principal, et bouton « ? AIDE » en bataille qui rouvre la même fiche en superposition). Six sections : objectif et déroulement d'un tour, légende du plateau (couleurs des cases, couverts, barils, relais, marqueurs), actions de combat (tuiles et enchaînement PA/tir), base, ressources et achats, campagne et escarmouche, conseils tactiques.
+2. **Les explications contextuelles dans les écrans de gestion** : panneau « COMPRENDRE LES RESSOURCES » dans la base, cartes de modules avec niveau actuel, niveau suivant et effet chiffré, coût et raison de blocage (« Blocage : le QG doit d'abord atteindre le niveau X. », « Ressources insuffisantes : il manque … », « Prêt : … »), libellé de bouton adapté (« AMÉLIORER LE MODULE », « QG NIV. X REQUIS », « RESSOURCES INSUFFISANTES », « NIVEAU MAXIMAL ») ; panneau « COMMENT RECHERCHER » et ligne de statut sur chaque technologie (« Effet actif sur toute l'escouade. », « Débloquez d'abord : … », « Ressources insuffisantes : il manque X SC », « Recherche immédiate : … ») ; panneau « RECRUTEMENT » avec coût (110 CR + 15 AL), rôle des classes recrutables et statut de chaque opérateur.
+3. **Le retour immédiat en bataille** : message d'action du tour, journal, panneau REPÈRES DE COMBAT et raison de blocage directement dans la tuile concernée.
+
 ## Accessibilité et confort
 
 - Cibles tactiles de grande taille, boutons principaux pleine largeur dans les panneaux.

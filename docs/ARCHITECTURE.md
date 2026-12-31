@@ -10,11 +10,12 @@ Space Tactics est une application Android native en Kotlin, organisée en deux m
 ```text
 ┌───────────────────────────────────────────────────────────────┐
 │                        :app (Android)                         │
-│  MainActivity ── Menu / QG / Briefing / Escarmouche / Rapports │
+│  MainActivity ── Menu / Guide / QG / Briefing / Escarmouche    │
 │       │                                                        │
-│       ├── BattleScreen ── TacticalMapView (Canvas)            │
+│       ├── BattleScreen ── TacticalMapView (Canvas + animation) │
 │       │        │                                              │
-│       │        └── boucle IA asynchrone (Handler)             │
+│       │        ├── boucle IA asynchrone (Handler)             │
+│       │        └── GuideUi (aide en superposition)            │
 │       └── CampaignStore ── CampaignCodec (JSON) ── SharedPrefs │
 └───────────────────────────┬───────────────────────────────────┘
                             │ API de :core
@@ -49,7 +50,7 @@ val engine = BattleEngine.create(mission, squad, doctrine)
 
 `BattleState` contient la carte, les unités, les objectifs, la zone d'extraction, le tour, la phase, le journal borné (80 entrées), la graine et la raison de fin. L'API publique couvre :
 
-- consultation : `unit`, `unitAt`, `livingUnits`, `reports`, `hitChance`, `hitChanceFrom`, `canShootAt`, `coverFor`, `hasLineOfSight` ;
+- consultation : `unit`, `unitAt`, `livingUnits`, `reports`, `hitChance`, `hitChanceFrom`, `canShootAt`, `coverFor`, `hasLineOfSight`, `consumeLastShot` (dernier `ShotEvent` pour l'animation) ;
 - déplacement : `reachableTiles` (Dijkstra borné par le budget de PA et la mobilité), `moveUnit`, `endUnitTurn` ;
 - combat : `shoot`, `shootObjective`, `overwatch`, `hunker`, `hide`, `useAbility`, `interact` ;
 - tour ennemi : `endPlayerTurn`, `nextEnemy`, `runNextEnemyAction`, `resolveEnemyTurn` ;
@@ -67,6 +68,8 @@ Règles structurantes :
 - `ELIMINATE` : plus aucun hostile vivant.
 
 Les résultats d'action sont des `ActionResult(success, message)` en français, destinés à l'interface.
+
+Chaque tir résolu (`shoot`, `shootObjective` ou tir d'alerte déclenché par `moveUnit` / `runNextEnemyAction`) dépose un `ShotEvent` lisible via `consumeLastShot()` : identifiant et camp du tireur, positions de départ et de cible, touche, critique, dégâts, cible éliminée, coup absorbé par un bouclier et cible d'objectif (relais). L'événement est un simple compte rendu de présentation : il ne modifie aucune règle et l'état est déjà à jour quand l'interface le consomme. Seul le dernier tir est conservé ; la lecture le remet à `null`.
 
 ### MissionGenerator
 
@@ -106,9 +109,10 @@ L'IA est encapsulée dans un `try/catch` de sécurité : une erreur inattendue r
 
 Activité unique en `sensorLandscape`, plein écran immersif. Elle pilote une navigation interne par écrans :
 
-- menu principal (continuer la campagne sauvegardée avec sa faction, nouvelle campagne, escarmouche, effacer la sauvegarde) ;
+- menu principal (continuer la campagne sauvegardée avec sa faction, nouvelle campagne, escarmouche, tutoriel & légende, effacer la sauvegarde) ;
+- guide « TUTORIEL & LÉGENDE » : `showGuide()` empile bouton retour `‹ MENU` et `ScrollView` construit par `GuideContent.build()` (`ui/GuideUi.kt`) ;
 - création de campagne compacte (choix parmi les 3 factions, 3 difficultés, graine optionnelle) ;
-- quartier général à 4 onglets : Opérations, Base, Recherche, Escouade, avec titres, localisation, arbre technologique et classes adaptés à la faction ;
+- quartier général à 4 onglets : Opérations, Base, Recherche, Escouade, avec titres, localisation, arbre technologique et classes adaptés à la faction. Chaque onglet de gestion explique ses règles : panneau COMPRENDRE LES RESSOURCES et cartes de modules (niveau actuel, niveau suivant, coût, raison de blocage, libellé de bouton contextuel) dans Base ; panneau COMMENT RECHERCHER et ligne de statut par technologie dans Recherche ; panneau RECRUTEMENT, rôle des classes recrutables et fiches d'opérateurs dans Escouade ;
 - briefing de mission ;
 - bataille (délègue à `BattleScreen`) ;
 - rapport de campagne (victoire, défaite, campagne accomplie) ;
@@ -122,14 +126,16 @@ La configuration d'escarmouche propose les trois factions ennemies (`Faction.val
 
 Écran de combat complet :
 
-- carte `TacticalMapView` à gauche, panneau d'action de 286 dp à droite ;
-- modes d'interaction : déplacement, ciblage, grenade/capacité de zone, réparation, marquage ;
+- colonne gauche : carte `TacticalMapView`, bouton « ? AIDE » (`btn_battle_guide`) en surimpression, puis barre d'action (`actionDock`) de six tuiles `ActionTile` : tir (`btn_attack`), capacité (`btn_ability`), alerte (`btn_overwatch`), à couvert (`btn_hunker`), camouflage (`btn_hide`), passer (`btn_pass`) ; panneau d'action de 286 dp à droite (fiche d'unité, rappel contextuel, panneau REPÈRES DE COMBAT, journal, FIN DE TOUR, QUITTER) ;
+- modes d'interaction : déplacement, ciblage, grenade/capacité de zone, réparation, marquage ; un appui sur n'importe quel opérateur vivant le sélectionne directement ;
 - mise en surbrillance des cases accessibles, des cibles avec badges de pourcentage, des zones d'effet ;
 - confirmation en deux appuis pour les capacités de zone ;
-- boutons ATTAQUER, CAPACITÉ, OVERWATCH, À COUVERT, SE CACHER, PASSER, FIN DE TOUR, QUITTER ;
-- boucle ennemie asynchrone : délai initial de 520 ms puis 430 ms par action, chaque action appelant `EnemyAi.takeAction` via `runNextEnemyAction` ;
-- overlays de victoire/défaite et de confirmation d'abandon ;
-- nettoyage des callbacks `Handler` à la destruction de la vue.
+- chaque tuile affiche l'effet chiffré de l'action ou, si elle est indisponible, la raison exacte ; la tuile active devient ANNULER ;
+- boucle ennemie asynchrone : délai initial de 520 ms, 430 ms par action, chaque action appelant `EnemyAi.takeAction` via `runNextEnemyAction` ;
+- after-action : `afterActionResult` consomme `engine.consumeLastShot()` ; s'il existe, `shotAnimating` verrouille les tuiles (« Tir en cours… »), `mapView.animateShot(shot)` joue l'animation 650 ms puis la suite (boucle ennemie ou résultat) reprend. Les tirs ennemis déclenchent la même animation avant `ENEMY_SHOT_PAUSE_MS` ;
+- overlay d'aide de combat (`showBattleGuide`) : même contenu `GuideContent.build()` que le guide du menu, bouton `btn_guide_close`, disponible uniquement pendant le tour du joueur ;
+- overlays de victoire/défaite et de confirmation d'abandon (toute animation résiduelle est annulée dans `showOutcome`) ;
+- nettoyage des callbacks `Handler` et de l'animation de tir à la destruction de la vue.
 
 ### TacticalMapView
 
@@ -137,8 +143,9 @@ Vue Canvas custom :
 
 - dessine le fond spatial, les tuiles, les couverts et leur état de dégradation, les unités, les objectifs et la zone d'extraction ;
 - calcule la géométrie à partir des dimensions de la vue et de la carte ;
-- gère les appuis tactiles et remonte `onCellTap(Pos)` ;
-- affiche la légende, les badges de chances de toucher (y compris pour une cible cachée ciblable à courte portée), la zone de grenade et le centre de capacité.
+- gère les appuis tactiles et remonte `onCellTap(Pos)` ; les appuis sont ignorés pendant l'animation de tir ;
+- affiche la légende, les badges de chances de toucher (y compris pour une cible cachée ciblable à courte portée), la zone de grenade et le centre de capacité ;
+- `animateShot(ShotEvent, onFinished)` : `ValueAnimator` de 650 ms (interpolateur linéaire) ; `drawShot` trace le flash de bouche (p < 0,22), le trait lumineux du tireur vers la cible, l'onde de choc et les éclats d'impact, puis le libellé de résultat (RATÉ, BOUCLIER, ÉLIMINÉ, CRITIQUE -X, -X PV, RELAIS -X, RELAIS DÉTRUIT) ; `cancelShotAnimation()` interrompt proprement l'animation (détachement, fin de bataille, abandon).
 
 ### Persistance (`data/CampaignStore.kt`)
 

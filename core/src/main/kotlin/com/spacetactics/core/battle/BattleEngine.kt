@@ -28,6 +28,23 @@ import kotlin.math.sqrt
 data class MovePlan(val cost: Int, val path: List<Pos>)
 
 /**
+ * Résultat visuel d'un tir résolu (tir direct, relais ou tir de réaction).
+ * L'interface la consomme pour tracer le projectile et l'impact sans relire le journal.
+ */
+data class ShotEvent(
+    val attackerId: Int,
+    val attackerTeam: Team,
+    val from: Pos,
+    val to: Pos,
+    val hit: Boolean,
+    val critical: Boolean,
+    val damage: Int,
+    val killed: Boolean,
+    val shielded: Boolean,
+    val objective: Boolean = false
+)
+
+/**
  * Moteur de combat tactique au tour par tour, déterministe.
  *
  * Règles de phase : les joueurs n'agissent qu'en phase PLAYER, les ennemis qu'en phase ENEMY
@@ -35,6 +52,15 @@ data class MovePlan(val cost: Int, val path: List<Pos>)
  * modifier l'état.
  */
 class BattleEngine(val state: BattleState) {
+
+    private var pendingShot: ShotEvent? = null
+
+    /** Dernier tir résolu depuis le dernier appel ; l'interface le consomme pour l'animer. */
+    fun consumeLastShot(): ShotEvent? {
+        val shot = pendingShot
+        pendingShot = null
+        return shot
+    }
 
     companion object {
         private const val RNG_SALT = 0x5DEECE66DL
@@ -423,6 +449,10 @@ class BattleEngine(val state: BattleState) {
     private fun resolveShot(attacker: Unit, target: Unit, chance: Int): ShotResolution {
         val roll = rng.nextInt(100)
         if (roll >= chance) {
+            pendingShot = ShotEvent(
+                attackerId = attacker.id, attackerTeam = attacker.team, from = attacker.pos, to = target.pos,
+                hit = false, critical = false, damage = 0, killed = false, shielded = false
+            )
             log("${attacker.name} manque ${target.name} (${chance}% de chances).")
             return ShotResolution(hit = false, critical = false, damage = 0, killed = false, shielded = false)
         }
@@ -432,6 +462,10 @@ class BattleEngine(val state: BattleState) {
 
         if (target.shieldLeft > 0) {
             target.shieldLeft -= 1
+            pendingShot = ShotEvent(
+                attackerId = attacker.id, attackerTeam = attacker.team, from = attacker.pos, to = target.pos,
+                hit = true, critical = critical, damage = 0, killed = false, shielded = true
+            )
             log("${attacker.name} touche ${target.name}, mais le bouclier adaptatif absorbe le tir.")
             return ShotResolution(hit = true, critical = critical, damage = 0, killed = false, shielded = true)
         }
@@ -443,6 +477,10 @@ class BattleEngine(val state: BattleState) {
             killUnit(target)
         }
         val critText = if (critical) " Coup critique !" else ""
+        pendingShot = ShotEvent(
+            attackerId = attacker.id, attackerTeam = attacker.team, from = attacker.pos, to = target.pos,
+            hit = true, critical = critical, damage = damage, killed = killed, shielded = false
+        )
         log(
             "${attacker.name} touche ${target.name} : $damage dégât(s)$critText" +
                 if (killed) " — ${target.name} est abattu." else " (${target.hp}/${target.maxHp} PV)."
@@ -565,12 +603,20 @@ class BattleEngine(val state: BattleState) {
 
         val roll = rng.nextInt(100)
         if (roll >= chance) {
+            pendingShot = ShotEvent(
+                attackerId = attacker.id, attackerTeam = attacker.team, from = attacker.pos, to = objective.pos,
+                hit = false, critical = false, damage = 0, killed = false, shielded = false, objective = true
+            )
             log("${attacker.name} vise le relais ${objective.name} et manque sa cible (${chance}% de chances).")
             updateOutcome()
             return ActionResult.ok("${attacker.name} manque le relais ${objective.name}.")
         }
         val damage = rollDamage(attacker.weapon.minDamage, attacker.weapon.maxDamage)
         val remaining = max(0, objective.hp - damage)
+        pendingShot = ShotEvent(
+            attackerId = attacker.id, attackerTeam = attacker.team, from = attacker.pos, to = objective.pos,
+            hit = true, critical = false, damage = damage, killed = remaining <= 0, shielded = false, objective = true
+        )
         updateObjectiveHp(objective, remaining)
         if (remaining <= 0) {
             log("${attacker.name} détruit le relais ${objective.name} !")

@@ -1,5 +1,8 @@
 package com.spacetactics.app.ui
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -13,7 +16,9 @@ import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.animation.LinearInterpolator
 import com.spacetactics.core.battle.BattleEngine
+import com.spacetactics.core.battle.ShotEvent
 import com.spacetactics.core.model.AbilityType
 import com.spacetactics.core.model.Biome
 import com.spacetactics.core.model.ObjectiveKind
@@ -24,9 +29,11 @@ import com.spacetactics.core.model.Tile
 import com.spacetactics.core.model.TileType
 import com.spacetactics.core.model.Unit as GameUnit
 import com.spacetactics.core.model.UnitClass
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Rendu Canvas du champ de bataille. Aucune logique de jeu ici : la vue expose
@@ -65,6 +72,18 @@ class TacticalMapView(context: Context) : View(context) {
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
     }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val shotStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val shotFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val shotText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+    }
+    private var shotEvent: ShotEvent? = null
+    private var shotProgress = 0f
+    private var shotAnimator: ValueAnimator? = null
     private val path = Path()
     private val rect = RectF()
     private val rect2 = RectF()
@@ -108,6 +127,7 @@ class TacticalMapView(context: Context) : View(context) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (shotAnimator?.isRunning == true) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; moved = false; return true }
             MotionEvent.ACTION_MOVE -> if (kotlin.math.abs(event.x - downX) > touchSlop || kotlin.math.abs(event.y - downY) > touchSlop) moved = true
@@ -128,6 +148,54 @@ class TacticalMapView(context: Context) : View(context) {
     override fun performClick(): Boolean {
         super.performClick()
         return true
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelShotAnimation()
+        super.onDetachedFromWindow()
+    }
+
+    /** Trace un tir (projectile, impact et résultat) puis rend la main au contrôleur. */
+    fun animateShot(event: ShotEvent, onFinished: (() -> Unit)? = null) {
+        shotAnimator?.cancel()
+        shotEvent = event
+        shotProgress = 0f
+        var cancelled = false
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = SHOT_ANIMATION_MS
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                shotProgress = it.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (shotAnimator === animation) {
+                        shotAnimator = null
+                        shotEvent = null
+                        shotProgress = 0f
+                        invalidate()
+                    }
+                    if (!cancelled) onFinished?.invoke()
+                }
+            })
+        }
+        shotAnimator = animator
+        animator.start()
+        invalidate()
+    }
+
+    fun cancelShotAnimation() {
+        val animator = shotAnimator
+        shotAnimator = null
+        animator?.cancel()
+        shotEvent = null
+        shotProgress = 0f
+        invalidate()
     }
 
     fun cellAt(px: Float, py: Float): Pos? {
@@ -187,6 +255,139 @@ class TacticalMapView(context: Context) : View(context) {
             canvas.drawLine(originX, originY + y * cell, originX + map.width * cell, originY + y * cell, stroke)
         }
         drawLegend(canvas, eng)
+        drawShot(canvas)
+    }
+
+    private fun drawShot(canvas: Canvas) {
+        val ev = shotEvent ?: return
+        val (sx, sy) = cellCenter(ev.from)
+        val (tx, ty) = cellCenter(ev.to)
+        val dx = tx - sx
+        val dy = ty - sy
+        val length = sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+        val ux = dx / length
+        val uy = dy / length
+        val startX = sx + ux * cell * 0.34f
+        val startY = sy + uy * cell * 0.34f
+        val endX = tx - ux * cell * 0.18f
+        val endY = ty - uy * cell * 0.18f
+        val segLength = sqrt((endX - startX) * (endX - startX) + (endY - startY) * (endY - startY)).coerceAtLeast(1f)
+        val color = when {
+            ev.objective -> Palette.AMBER
+            ev.attackerTeam == Team.PLAYER -> Palette.CYAN
+            else -> Palette.RED
+        }
+        val p = shotProgress.coerceIn(0f, 1f)
+        val travelEnd = 0.60f
+        val travel = (p / travelEnd).coerceIn(0f, 1f)
+        val fade = if (p <= travelEnd) 1f else (1f - (p - travelEnd) / (1f - travelEnd)).coerceIn(0f, 1f)
+
+        // Flash de bouche au départ du canon.
+        if (p < 0.22f) {
+            val f = 1f - p / 0.22f
+            shotFill.color = withAlpha(color, (150 * f).toInt())
+            canvas.drawCircle(startX, startY, cell * (0.12f + 0.16f * f), shotFill)
+            shotFill.color = withAlpha(Color.WHITE, (220 * f).toInt())
+            canvas.drawCircle(startX, startY, cell * 0.06f, shotFill)
+        }
+
+        // Traceur : halo large, trait net puis tête lumineuse.
+        if (travel > 0f && fade > 0f) {
+            val headX = startX + (endX - startX) * travel
+            val headY = startY + (endY - startY) * travel
+            val tailT = max(0f, travel - (cell * 1.9f) / segLength)
+            val tailX = startX + (endX - startX) * tailT
+            val tailY = startY + (endY - startY) * tailT
+            shotStroke.color = withAlpha(color, (70 * fade).toInt())
+            shotStroke.strokeWidth = cell * 0.18f
+            canvas.drawLine(tailX, tailY, headX, headY, shotStroke)
+            shotStroke.color = withAlpha(color, (235 * fade).toInt())
+            shotStroke.strokeWidth = cell * 0.065f
+            canvas.drawLine(tailX, tailY, headX, headY, shotStroke)
+            shotFill.color = withAlpha(color, (255 * fade).toInt())
+            canvas.drawCircle(headX, headY, cell * 0.1f, shotFill)
+            shotFill.color = withAlpha(Color.WHITE, (235 * fade).toInt())
+            canvas.drawCircle(headX, headY, cell * 0.04f, shotFill)
+        }
+
+        if (p < travelEnd) return
+        val q = ((p - travelEnd) / (1f - travelEnd)).coerceIn(0f, 1f)
+        val impactColor = when {
+            !ev.hit -> Color.rgb(155, 175, 195)
+            ev.shielded -> Palette.CYAN
+            ev.critical -> Color.rgb(255, 120, 80)
+            else -> Palette.AMBER
+        }
+        val remaining = 1f - q
+
+        // Onde de choc et éclats d'impact.
+        shotStroke.color = withAlpha(impactColor, (220 * remaining).toInt())
+        shotStroke.strokeWidth = max(1.6f, cell * 0.055f * (0.4f + remaining))
+        canvas.drawCircle(tx, ty, cell * (0.14f + 0.62f * q), shotStroke)
+        if (ev.hit) {
+            val rays = if (ev.critical) 12 else 8
+            for (i in 0 until rays) {
+                val angle = (Math.PI * 2.0 * i / rays + 0.35).toFloat()
+                val inner = cell * (0.12f + 0.38f * q)
+                val outer = cell * (0.26f + 0.52f * q)
+                shotStroke.color = withAlpha(impactColor, (210 * remaining).toInt())
+                shotStroke.strokeWidth = max(1.4f, cell * 0.045f)
+                canvas.drawLine(
+                    tx + cos(angle) * inner, ty + sin(angle) * inner,
+                    tx + cos(angle) * outer, ty + sin(angle) * outer,
+                    shotStroke
+                )
+            }
+            if (q < 0.45f) {
+                val flash = 1f - q / 0.45f
+                shotFill.color = withAlpha(impactColor, (210 * flash).toInt())
+                canvas.drawCircle(tx, ty, cell * (0.24f + 0.16f * q), shotFill)
+                shotFill.color = withAlpha(Color.WHITE, (235 * flash).toInt())
+                canvas.drawCircle(tx, ty, cell * 0.12f, shotFill)
+            }
+        } else {
+            // Râté : trois éclats courts, pas d'explosion.
+            for (i in -1..1) {
+                val angle = (Math.PI * 0.25 + i * 0.5).toFloat()
+                val inner = cell * 0.12f
+                val outer = cell * (0.24f + 0.22f * q)
+                shotStroke.color = withAlpha(impactColor, (170 * remaining).toInt())
+                shotStroke.strokeWidth = max(1.2f, cell * 0.035f)
+                canvas.drawLine(
+                    tx + cos(angle) * inner, ty + sin(angle) * inner,
+                    tx + cos(angle) * outer, ty + sin(angle) * outer,
+                    shotStroke
+                )
+            }
+        }
+
+        val label = when {
+            ev.objective && ev.killed -> "RELAIS DÉTRUIT"
+            ev.objective && ev.hit -> "RELAIS -${ev.damage}"
+            ev.objective -> "RATÉ"
+            !ev.hit -> "RATÉ"
+            ev.shielded -> "BOUCLIER"
+            ev.killed -> "ÉLIMINÉ"
+            ev.critical -> "CRITIQUE -${ev.damage}"
+            else -> "-${ev.damage} PV"
+        }
+        val textAlpha = if (q < 0.68f) 1f else ((1f - (q - 0.68f) / 0.32f).coerceIn(0f, 1f))
+        if (textAlpha <= 0f) return
+        val baseY = ty - cell * (0.48f + 0.42f * q)
+        shotText.textSize = max(context.sp(10.5f), cell * 0.30f)
+        shotText.color = withAlpha(if (ev.hit) impactColor else Palette.TEXT, (255 * textAlpha).toInt())
+        val textWidth = shotText.measureText(label)
+        val pillPad = cell * 0.14f
+        rect.set(
+            tx - textWidth / 2f - pillPad, baseY - shotText.textSize * 0.95f,
+            tx + textWidth / 2f + pillPad, baseY + shotText.textSize * 0.32f
+        )
+        shotFill.color = Color.argb((205 * textAlpha).toInt(), 8, 13, 20)
+        canvas.drawRoundRect(rect, cell * 0.12f, cell * 0.12f, shotFill)
+        shotStroke.color = withAlpha(impactColor, (150 * textAlpha).toInt())
+        shotStroke.strokeWidth = max(1f, density)
+        canvas.drawRoundRect(rect, cell * 0.12f, cell * 0.12f, shotStroke)
+        canvas.drawText(label, tx, baseY, shotText)
     }
 
     private fun drawTile(canvas: Canvas, pos: Pos, tile: Tile, pal: BiomePalette) {
@@ -832,5 +1033,9 @@ class TacticalMapView(context: Context) : View(context) {
         val text = "◆ DEMI-COUVERT +20   ⬟ COUVERT LOURD +35   ● EXPLOSIF"
         canvas.drawText(text, originX, y, tinyText)
         tinyText.textAlign = Paint.Align.CENTER
+    }
+
+    companion object {
+        private const val SHOT_ANIMATION_MS = 650L
     }
 }

@@ -85,6 +85,13 @@ class SpaceTacticsE2eTest {
     fun campaignJourneyBattleTurnAndPersistence() {
         launch()
         waitForTag("main_menu")
+
+        // Tutoriel & légende : ouverture depuis le menu, puis retour au menu.
+        clickTag("btn_guide")
+        waitForTag("btn_guide_back")
+        clickTag("btn_guide_back")
+        waitForTag("btn_new_campaign")
+
         clickTag("btn_new_campaign")
         waitForTag("btn_start_campaign")
         clickTag("difficulty_VETERAN")
@@ -106,6 +113,12 @@ class SpaceTacticsE2eTest {
         clickTag("btn_launch_mission")
         waitForTag("battle_root")
         waitForTag("btn_end_turn", enabled = true)
+        waitForTag("btn_attack", enabled = true)
+
+        // Aide de combat : ouverture de la légende en superposition, puis fermeture.
+        clickTag("btn_battle_guide")
+        waitForTag("btn_guide_close")
+        clickTag("btn_guide_close")
         waitForTag("btn_attack", enabled = true)
 
         // Mode ciblage : le bouton bascule, puis on annule sans tirer.
