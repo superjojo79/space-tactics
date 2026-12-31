@@ -421,7 +421,7 @@ La CI GitHub Actions exécute à chaque push et pull request :
 - tests de mutation du moteur ;
 - analyse statique de sécurité CodeQL (Java/Kotlin, requêtes étendues) ;
 - validation du wrapper Gradle ;
-- Dependabot pour Gradle et GitHub Actions.
+- Dependabot pour Gradle et GitHub Actions (alertes de vulnérabilités, mises à jour de sécurité et pull requests hebdomadaires).
 
 Mesures de sécurité appliquées :
 
@@ -431,8 +431,11 @@ Mesures de sécurité appliquées :
 - aucune donnée personnelle collectée ou transmise ;
 - minification R8 et réduction des ressources en release ;
 - lecture défensive de la sauvegarde locale (validation de version, de faction, de types et de bornes) ;
-- workflows à permissions minimales (`contents: read`), actions épinglées par SHA de commit, credentials non persistés ;
-- analyse CodeQL et validation du wrapper Gradle.
+- workflows à permissions minimales (`contents: read`), actions épinglées par SHA de commit (épinglage obligatoire au niveau du dépôt), credentials non persistés ;
+- actions restreintes aux actions GitHub, aux éditeurs vérifiés et à trois exceptions listées (`android-actions/setup-android`, `gradle/actions`, `reactivecircus/android-emulator-runner`), jeton `GITHUB_TOKEN` en lecture seule par défaut ;
+- analyse CodeQL et validation du wrapper Gradle ;
+- alertes Dependabot, mises à jour de sécurité automatiques et secret scanning avec protection contre les push de secrets ;
+- signalement privé des vulnérabilités activé et règle de protection de `main` (suppression et force push interdits, statuts CI et CodeQL requis pour fusionner une pull request, dérogation pour le rôle administrateur afin de permettre les poussées directes du mainteneur).
 
 Voir [SECURITY.md](SECURITY.md) et [PRIVACY.md](PRIVACY.md).
 
@@ -486,6 +489,7 @@ Cette version 1.2.0 ajoute le tutoriel et la légende, les explications d'action
 - L'APK de debug est débuggable et auto-signé : il expose davantage de surface de diagnostic qu'une build de release et ne doit pas être utilisé pour une diffusion publique.
 - Aucune donnée n'est collectée ou transmise et aucune permission Android n'est demandée ; en contrepartie, il n'existe ni compte, ni télémétrie, ni mécanisme de secours ou de restauration à distance en cas de perte de l'appareil.
 - Les protections contre la triche ne sont pas un objectif de cette version solo hors-ligne ; la sauvegarde locale peut être modifiée par un utilisateur disposant d'un accès privilégié à l'appareil.
+- Les options avancées de secret scanning (validity checks et non-provider patterns) ne sont pas activées : l'API GitHub ignore leur activation sur un dépôt personnel public, elles doivent être basculées manuellement depuis l'interface GitHub si besoin.
 
 ## Licence
 

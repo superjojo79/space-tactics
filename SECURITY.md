@@ -4,7 +4,8 @@
 
 | Version | Support sécurité |
 |---|---|
-| 1.1.x (branche `main`) | Oui |
+| 1.2.x (branche `main`) | Oui |
+| 1.0.x à 1.1.x | Non (mettre à jour vers 1.2.x) |
 
 Les correctifs de sécurité sont appliqués sur la branche `main` et publiés sous forme de nouvelles versions.
 
@@ -46,10 +47,15 @@ Les principaux risques résiduels sont donc :
 
 - Wrapper Gradle validé par `gradle/actions/wrapper-validation`.
 - Actions GitHub épinglées par SHA de commit, avec permissions minimales (`contents: read`).
+- Épinglage par SHA obligatoire au niveau du dépôt ; seules les actions GitHub, les actions d'éditeurs vérifiés et trois exceptions explicitement autorisées (`android-actions/setup-android`, `gradle/actions`, `reactivecircus/android-emulator-runner`) peuvent s'exécuter.
+- Jeton `GITHUB_TOKEN` en lecture seule par défaut, sans possibilité d'approuver des pull requests.
 - `persist-credentials: false` sur le checkout pour ne pas laisser le jeton dans la configuration Git.
 - Aucun secret n'est requis par les workflows.
-- CodeQL analyse le code Java/Kotlin avec les requêtes de sécurité étendues.
-- Dependabot surveille les dépendances Gradle et les actions GitHub.
+- CodeQL analyse le code Java/Kotlin avec les requêtes de sécurité étendues (push, pull request et analyse hebdomadaire).
+- Dependabot surveille les dépendances Gradle et les actions GitHub ; les alertes de vulnérabilités et les mises à jour de sécurité automatiques sont activées.
+- Secret scanning et protection contre les push de secrets (push protection) activés.
+- Signalement privé des vulnérabilités activé (bouton **Report a vulnerability**).
+- Règle de protection de la branche `main` : suppression et force push interdits pour tous ; statuts CI (compilation et tests, lint, mutation, E2E) et CodeQL requis avant de fusionner une pull request ou de pousser, avec dérogation pour le rôle administrateur du dépôt afin de permettre les poussées directes du mainteneur et des mises à jour de documentation.
 - La minification R8 et la réduction des ressources sont activées en release.
 - Les tests de mutation, tests unitaires, tests d'intégration, tests E2E et le lint Android s'exécutent en CI.
 
