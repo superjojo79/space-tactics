@@ -1,0 +1,559 @@
+package com.spacetactics.core
+
+import com.spacetactics.core.ai.EnemyAi
+import com.spacetactics.core.battle.BattleEngine
+import com.spacetactics.core.generation.MissionGenerator
+import com.spacetactics.core.model.Biome
+import com.spacetactics.core.model.Difficulty
+import com.spacetactics.core.model.EnemyArchetype
+import com.spacetactics.core.model.EnemySpawn
+import com.spacetactics.core.model.GameMap
+import com.spacetactics.core.model.GeneratedMission
+import com.spacetactics.core.model.MapSize
+import com.spacetactics.core.model.MissionRequest
+import com.spacetactics.core.model.Objective
+import com.spacetactics.core.model.ObjectiveKind
+import com.spacetactics.core.model.ObjectiveType
+import com.spacetactics.core.model.Phase
+import com.spacetactics.core.model.Pos
+import com.spacetactics.core.model.Team
+import com.spacetactics.core.model.Tile
+import com.spacetactics.core.model.TileType
+import com.spacetactics.core.model.Unit
+import com.spacetactics.core.model.UnitCatalog
+import com.spacetactics.core.model.UnitClass
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EnemyAiTest {
+
+    // ---------------------------------------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------------------------------------
+
+    private fun openTiles(width: Int, height: Int): MutableList<Tile> =
+        MutableList(width * height) { index ->
+            val x = index % width
+            val y = index / width
+            if (x == 0 || y == 0 || x == width - 1 || y == height - 1) Tile(TileType.VOID)
+            else Tile(TileType.FLOOR)
+        }
+
+    private fun MutableList<Tile>.put(width: Int, x: Int, y: Int, tile: Tile) {
+        this[y * width + x] = tile
+    }
+
+    private fun mapSizeFor(width: Int, height: Int): MapSize = when {
+        width >= 24 || height >= 14 -> MapSize.LARGE
+        width >= 20 || height >= 12 -> MapSize.MEDIUM
+        else -> MapSize.SMALL
+    }
+
+    private fun mission(
+        width: Int,
+        height: Int,
+        tiles: MutableList<Tile>,
+        playerSpawns: List<Pos>,
+        enemies: List<EnemySpawn>,
+        objective: ObjectiveType = ObjectiveType.ELIMINATE,
+        objectives: List<Objective> = emptyList(),
+        extractionZone: List<Pos> = emptyList(),
+        difficulty: Difficulty = Difficulty.VETERAN,
+        seed: Long = 42L
+    ): GeneratedMission {
+        val request = MissionRequest(
+            seed = seed,
+            biome = Biome.STATION,
+            objective = objective,
+            difficulty = difficulty,
+            mapSize = mapSizeFor(width, height),
+            squadSize = playerSpawns.size,
+            enemyCount = enemies.size
+        )
+        return GeneratedMission(
+            request = request,
+            map = GameMap(width = width, height = height, tiles = tiles, biome = Biome.STATION, seed = seed),
+            playerSpawns = playerSpawns,
+            enemySpawns = enemies,
+            objectives = objectives,
+            extractionZone = extractionZone,
+            surviveRounds = 6,
+            title = "Test",
+            briefing = ""
+        )
+    }
+
+    private fun squad(vararg classes: UnitClass): List<Unit> =
+        classes.mapIndexed { index, cls ->
+            UnitCatalog.playerUnit(cls = cls, id = index + 1, name = "Op${index + 1}")
+        }
+
+    private fun shotLogLine(engine: BattleEngine, actorName: String, targetName: String): Boolean =
+        engine.state.log.any { line ->
+            line.contains(actorName) && line.contains(targetName) &&
+                (line.contains("touche") || line.contains("manque"))
+        }
+
+    // ---------------------------------------------------------------------------------------------
+    // Tir sur cible exposée
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun enemyShootsAnExposedPlayer() {
+        val w = 10
+        val h = 8
+        val tiles = openTiles(w, h)
+        val playerPos = Pos(3, 4)
+        val enemyPos = Pos(6, 4)
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(playerPos),
+            enemies = listOf(EnemySpawn(EnemyArchetype.VOID_TROOPER, enemyPos))
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 7L)
+        engine.endPlayerTurn()
+        assertEquals(Phase.ENEMY, engine.state.phase)
+        val enemy = engine.livingUnits(Team.ENEMY).single()
+        val player = engine.livingUnits(Team.PLAYER).single()
+
+        EnemyAi.takeAction(engine, enemy)
+
+        assertTrue("l'ennemi a bien tiré", enemy.shootUsed)
+        assertEquals(0, enemy.ap)
+        assertTrue("le tir vise le joueur", shotLogLine(engine, enemy.name, player.name))
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Focus sur cible faible
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun enemyFocusesTheWeakestTarget() {
+        val w = 10
+        val h = 8
+        for (seed in 42L..46L) {
+            val tiles = openTiles(w, h)
+            val robustPos = Pos(4, 3)
+            val weakPos = Pos(4, 5)
+            val enemyPos = Pos(7, 4)
+            val m = mission(
+                w, h, tiles,
+                playerSpawns = listOf(robustPos, weakPos),
+                enemies = listOf(EnemySpawn(EnemyArchetype.VOID_TROOPER, enemyPos)),
+                seed = seed
+            )
+            val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT, UnitClass.ASSAULT), seed = seed)
+            engine.endPlayerTurn()
+            val enemy = engine.livingUnits(Team.ENEMY).single()
+            val players = engine.livingUnits(Team.PLAYER)
+            val robust = players.first { it.pos == robustPos }
+            val weak = players.first { it.pos == weakPos }
+            weak.hp = 2 // affaibli : 2 PV seulement
+
+            EnemyAi.takeAction(engine, enemy)
+
+            assertTrue("l'ennemi a tiré (seed=$seed)", enemy.shootUsed)
+            assertTrue(
+                "l'IA cible la cible faible (seed=$seed, log=${engine.state.log})",
+                shotLogLine(engine, enemy.name, weak.name)
+            )
+            assertFalse(
+                "l'IA n'a pas tiré sur la cible robuste (seed=$seed)",
+                shotLogLine(engine, enemy.name, robust.name)
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Mise à couvert
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun enemyMovesToCoverWhenNoShotIsPossible() {
+        val w = 16
+        val h = 10
+        val tiles = openTiles(w, h)
+        // Mur infranchissable sur toute la hauteur intérieure : aucune ligne de vue possible.
+        for (y in 1..h - 2) tiles.put(w, 6, y, Tile(TileType.WALL, 0, 0))
+        // Couvert bas à proximité de l'ennemi, orienté face au joueur.
+        tiles.put(w, 8, 5, Tile(TileType.HALF_COVER, 4, 4))
+        val playerPos = Pos(3, 5)
+        val enemyPos = Pos(10, 5)
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(playerPos),
+            enemies = listOf(EnemySpawn(EnemyArchetype.LEGION_SNIPER, enemyPos))
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 11L)
+        engine.endPlayerTurn()
+        val enemy = engine.livingUnits(Team.ENEMY).single()
+        val player = engine.livingUnits(Team.PLAYER).single()
+
+        EnemyAi.takeAction(engine, enemy)
+
+        assertFalse("l'ennemi a quitté sa position exposée", enemy.pos == enemyPos)
+        assertTrue(
+            "l'ennemi se place sous couvert (couvert=${engine.coverFor(enemy.pos, player.pos)})",
+            engine.coverFor(enemy.pos, player.pos) >= 20
+        )
+        assertFalse("aucun tir possible sans ligne de vue", enemy.shootUsed)
+        assertEquals(0, enemy.ap)
+        assertFalse(engine.hasLineOfSight(enemy.pos, player.pos))
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Mêlée : approche + attaque
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun meleeEnemyClosesInAndAttacks() {
+        val w = 10
+        val h = 8
+        val tiles = openTiles(w, h)
+        val playerPos = Pos(4, 3)
+        val enemyPos = Pos(6, 3)
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(playerPos),
+            enemies = listOf(EnemySpawn(EnemyArchetype.LARVA, enemyPos))
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 21L)
+        engine.endPlayerTurn()
+        val enemy = engine.livingUnits(Team.ENEMY).single()
+        val player = engine.livingUnits(Team.PLAYER).single()
+
+        EnemyAi.takeAction(engine, enemy)
+
+        assertEquals("la mêlée vient au contact", 1, enemy.pos.chebyshevTo(player.pos))
+        assertTrue("la mêlée frappe au corps à corps", enemy.shootUsed)
+        assertTrue("le coup porte sur le joueur", shotLogLine(engine, enemy.name, player.name))
+        assertEquals(0, enemy.ap)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Cibles cachées
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun hiddenPlayerIsNotTargetedFromAfar() {
+        val w = 12
+        val h = 8
+        val tiles = openTiles(w, h)
+        val playerPos = Pos(8, 4)
+        val enemyPos = Pos(2, 4)
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(playerPos),
+            enemies = listOf(EnemySpawn(EnemyArchetype.VOID_TROOPER, enemyPos))
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 31L)
+        engine.endPlayerTurn()
+        val enemy = engine.livingUnits(Team.ENEMY).single()
+        val player = engine.livingUnits(Team.PLAYER).single()
+        player.hidden = true // caché à 6 cases
+
+        EnemyAi.takeAction(engine, enemy)
+
+        assertEquals("le joueur caché n'est pas touché", player.maxHp, player.hp)
+        assertFalse("aucun tir sur un joueur caché hors détection", enemy.shootUsed)
+        assertFalse(shotLogLine(engine, enemy.name, player.name))
+        assertEquals(0, enemy.ap)
+    }
+
+    @Test
+    fun hiddenPlayerCanBeTargetedWithinTwoTiles() {
+        val w = 12
+        val h = 8
+        val tiles = openTiles(w, h)
+        val playerPos = Pos(4, 4)
+        val enemyPos = Pos(6, 4) // distance 2
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(playerPos),
+            enemies = listOf(EnemySpawn(EnemyArchetype.VOID_TROOPER, enemyPos))
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 32L)
+        engine.endPlayerTurn()
+        val enemy = engine.livingUnits(Team.ENEMY).single()
+        val player = engine.livingUnits(Team.PLAYER).single()
+        player.hidden = true
+
+        EnemyAi.takeAction(engine, enemy)
+
+        assertTrue("un joueur caché à 2 cases peut être pris pour cible", enemy.shootUsed)
+        assertTrue(shotLogLine(engine, enemy.name, player.name))
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Colosse : grenade de zone
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun colossusUsesFragGrenadeOnACluster() {
+        val w = 12
+        val h = 8
+        val tiles = openTiles(w, h)
+        val p1 = Pos(3, 4)
+        val p2 = Pos(4, 4)
+        val enemyPos = Pos(7, 4)
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(p1, p2),
+            enemies = listOf(EnemySpawn(EnemyArchetype.COLOSSUS, enemyPos))
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT, UnitClass.ASSAULT), seed = 51L)
+        engine.endPlayerTurn()
+        val colossus = engine.livingUnits(Team.ENEMY).single()
+        assertEquals(1, colossus.abilityCharges)
+        val players = engine.livingUnits(Team.PLAYER)
+
+        EnemyAi.takeAction(engine, colossus)
+
+        assertEquals("la grenade a été consommée", 0, colossus.abilityCharges)
+        assertEquals(0, colossus.ap)
+        assertTrue("la grenade a été lancée", engine.state.log.any { it.contains("grenade") })
+        for (p in players) {
+            assertTrue("le joueur groupé est touché par la grenade", p.hp < p.maxHp)
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Objectifs : sabotage & extraction
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun sabotageEnemyInteractsWithAdjacentRelayWhenNoGoodShot() {
+        val w = 14
+        val h = 8
+        val tiles = openTiles(w, h)
+        val relayPos = Pos(9, 4)
+        val enemyPos = Pos(8, 4)
+        val relay = Objective(id = 0, kind = ObjectiveKind.RELAY, x = relayPos.x, y = relayPos.y, name = "Relais 1", hp = 12, maxHp = 12)
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(Pos(2, 6)),
+            enemies = listOf(EnemySpawn(EnemyArchetype.VOID_TROOPER, enemyPos)),
+            objective = ObjectiveType.SABOTAGE,
+            objectives = listOf(relay)
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 61L)
+        engine.endPlayerTurn()
+        val enemy = engine.livingUnits(Team.ENEMY).single()
+        val player = engine.livingUnits(Team.PLAYER).single()
+        player.hidden = true // aucune cible visible à portée
+
+        EnemyAi.takeAction(engine, enemy)
+
+        val stateRelay = engine.state.objectives.first()
+        assertTrue("le relais a été saboté via interact", stateRelay.hp < stateRelay.maxHp)
+        assertEquals(12 - 5, stateRelay.hp)
+        assertEquals(0, enemy.ap)
+        assertFalse("aucun tir sur un joueur caché", enemy.shootUsed)
+    }
+
+    @Test
+    fun sabotageEnemyPrefersShootingAGoodTargetOverRelay() {
+        val w = 14
+        val h = 8
+        val tiles = openTiles(w, h)
+        val relayPos = Pos(9, 4)
+        val enemyPos = Pos(8, 4)
+        val playerPos = Pos(5, 4)
+        val relay = Objective(id = 0, kind = ObjectiveKind.RELAY, x = relayPos.x, y = relayPos.y, name = "Relais 1", hp = 12, maxHp = 12)
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(playerPos),
+            enemies = listOf(EnemySpawn(EnemyArchetype.VOID_TROOPER, enemyPos)),
+            objective = ObjectiveType.SABOTAGE,
+            objectives = listOf(relay)
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 62L)
+        engine.endPlayerTurn()
+        val enemy = engine.livingUnits(Team.ENEMY).single()
+        val player = engine.livingUnits(Team.PLAYER).single()
+
+        EnemyAi.takeAction(engine, enemy)
+
+        assertTrue("l'IA priorise un bon tir sur joueur", enemy.shootUsed)
+        assertTrue(shotLogLine(engine, enemy.name, player.name))
+        assertEquals("le relais reste intact", 12, engine.state.objectives.first().hp)
+        assertEquals(0, enemy.ap)
+    }
+
+    @Test
+    fun extractionEnemyNeverHacksTheTerminal() {
+        val w = 14
+        val h = 8
+        val tiles = openTiles(w, h)
+        val terminalPos = Pos(9, 4)
+        val enemyPos = Pos(8, 4)
+        val terminal = Objective(id = 0, kind = ObjectiveKind.TERMINAL, x = terminalPos.x, y = terminalPos.y, name = "Terminal de données")
+        val zone = (-1..1).flatMap { dy -> (-1..1).map { dx -> Pos(2 + dx, 5 + dy) } }
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(Pos(2, 5)),
+            enemies = listOf(EnemySpawn(EnemyArchetype.VOID_TROOPER, enemyPos)),
+            objective = ObjectiveType.EXTRACTION,
+            objectives = listOf(terminal),
+            extractionZone = zone
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 63L)
+        engine.endPlayerTurn()
+        val enemy = engine.livingUnits(Team.ENEMY).single()
+        val player = engine.livingUnits(Team.PLAYER).single()
+        player.hidden = true
+
+        EnemyAi.takeAction(engine, enemy)
+
+        assertFalse("le terminal ne doit jamais être piraté par l'IA", engine.state.objectives.first().hacked)
+        assertFalse(engine.state.log.any { it.contains("pirate le terminal") })
+        assertEquals(0, enemy.ap)
+        // L'IA campe à 2-4 cases du terminal
+        val d = enemy.pos.chebyshevTo(terminalPos)
+        assertTrue("l'IA reste autour du terminal (distance=$d)", d in 2..4)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // SPECTER blessé : camouflage
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun woundedSpecterHidesWhenPossible() {
+        val w = 16
+        val h = 10
+        val tiles = openTiles(w, h)
+        for (y in 1..h - 2) tiles.put(w, 8, y, Tile(TileType.WALL, 0, 0)) // bloque la ligne de vue
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(Pos(2, 6)),
+            enemies = listOf(EnemySpawn(EnemyArchetype.SPECTER, Pos(13, 6), hidden = true))
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 71L)
+        engine.endPlayerTurn()
+        val enemy = engine.livingUnits(Team.ENEMY).single()
+        val player = engine.livingUnits(Team.PLAYER).single()
+        player.hidden = true
+        enemy.hp = 3 // blessé
+
+        EnemyAi.takeAction(engine, enemy)
+
+        assertTrue("le SPECTER blessé se cache", enemy.hidden)
+        assertEquals(0, enemy.ap)
+        assertFalse(enemy.shootUsed)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Boucle & terminaison
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun takeActionAlwaysLeavesUnitWithoutApAndNeverThrows() {
+        val w = 12
+        val h = 8
+        val tiles = openTiles(w, h)
+        tiles.put(w, 6, 3, Tile(TileType.HALF_COVER, 4, 4))
+        tiles.put(w, 6, 4, Tile(TileType.EXPLOSIVE, 2, 2))
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(Pos(3, 4), Pos(3, 5)),
+            enemies = listOf(
+                EnemySpawn(EnemyArchetype.LARVA, Pos(5, 2)),
+                EnemySpawn(EnemyArchetype.VOID_TROOPER, Pos(8, 2)),
+                EnemySpawn(EnemyArchetype.SENTINEL, Pos(8, 5)),
+                EnemySpawn(EnemyArchetype.SPECTER, Pos(4, 6), hidden = true)
+            )
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT, UnitClass.MARKSMAN), seed = 81L)
+        engine.endPlayerTurn()
+        val first = engine.nextEnemy()!!
+        val result = EnemyAi.takeAction(engine, first)
+        assertEquals("action terminée pour ${first.name}", 0, first.ap)
+        assertTrue(result.message.isNotEmpty() || !result.success)
+        // Le reste du tour se résout proprement via le moteur, sans boucle ni exception.
+        val results = engine.resolveEnemyTurn()
+        assertTrue(results.size <= 8)
+        assertTrue("la phase ennemie se termine", engine.state.phase != Phase.ENEMY)
+        for (enemy in engine.state.units.filter { it.team == Team.ENEMY && it.alive }) {
+            assertEquals("AP épuisés pour ${enemy.name}", 0, enemy.ap)
+            assertTrue("unité marquée comme ayant agi : ${enemy.name}", enemy.acted)
+        }
+    }
+
+    @Test
+    fun resolveEnemyTurnTerminatesOnGeneratedMissions() {
+        val scenarios = listOf(
+            Triple(ObjectiveType.ELIMINATE, MapSize.SMALL, 101L),
+            Triple(ObjectiveType.SABOTAGE, MapSize.MEDIUM, 202L),
+            Triple(ObjectiveType.EXTRACTION, MapSize.LARGE, 303L),
+            Triple(ObjectiveType.SURVIVE, MapSize.SMALL, 404L),
+            Triple(ObjectiveType.ELIMINATE, MapSize.LARGE, 505L)
+        )
+        for ((objective, size, seed) in scenarios) {
+            val request = MissionRequest(
+                seed = seed,
+                biome = Biome.values()[(seed % Biome.values().size).toInt()],
+                objective = objective,
+                difficulty = Difficulty.VETERAN,
+                mapSize = size,
+                squadSize = 4,
+                faction = if (seed % 2 == 0L) com.spacetactics.core.model.Faction.CINDER_LEGION else com.spacetactics.core.model.Faction.VOID_SWARM
+            )
+            val generated = MissionGenerator.generate(request)
+            val squadUnits = listOf(
+                UnitCatalog.playerUnit(UnitClass.ASSAULT, 1, "Op1"),
+                UnitCatalog.playerUnit(UnitClass.MARKSMAN, 2, "Op2"),
+                UnitCatalog.playerUnit(UnitClass.TECHNICIAN, 3, "Op3"),
+                UnitCatalog.playerUnit(UnitClass.SCOUT, 4, "Op4")
+            )
+            val engine = BattleEngine.create(generated, squadUnits)
+            assertEquals(Phase.PLAYER, engine.state.phase)
+            engine.endPlayerTurn()
+            val enemyCount = engine.livingUnits(Team.ENEMY).size
+            val start = System.nanoTime()
+            val results = engine.resolveEnemyTurn()
+            val elapsedMs = (System.nanoTime() - start) / 1_000_000L
+
+            assertTrue("la phase ennemie se termine ($objective/$size)", engine.state.phase != Phase.ENEMY)
+            assertTrue("résultats bornés (${results.size} vs $enemyCount)", results.size <= enemyCount + 2)
+            for (enemy in engine.state.units.filter { it.team == Team.ENEMY && it.alive }) {
+                assertEquals("AP épuisés pour ${enemy.name}", 0, enemy.ap)
+                assertTrue("unité marquée comme ayant agi : ${enemy.name}", enemy.acted)
+            }
+            assertTrue("tour ennemi rapide ($elapsedMs ms)", elapsedMs < 10_000L)
+        }
+    }
+
+    @Test
+    fun enemyAvoidsExplosiveBarrels() {
+        val w = 12
+        val h = 8
+        val tiles = openTiles(w, h)
+        // Barils collés à la position de départ de l'ennemi
+        tiles.put(w, 6, 4, Tile(TileType.EXPLOSIVE, 2, 2))
+        tiles.put(w, 6, 3, Tile(TileType.EXPLOSIVE, 2, 2))
+        val playerPos = Pos(3, 4)
+        val enemyPos = Pos(7, 4)
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(playerPos),
+            enemies = listOf(EnemySpawn(EnemyArchetype.LEGION_SNIPER, enemyPos))
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 91L)
+        engine.endPlayerTurn()
+        val enemy = engine.livingUnits(Team.ENEMY).single()
+
+        EnemyAi.takeAction(engine, enemy)
+
+        assertNotEquals("l'IA s'écarte des barils explosifs", enemyPos, enemy.pos)
+        var nearExplosive = false
+        for (dy in -1..1) for (dx in -1..1) {
+            val tile = engine.state.map.tileAt(Pos(enemy.pos.x + dx, enemy.pos.y + dy)) ?: continue
+            if (tile.type == TileType.EXPLOSIVE) nearExplosive = true
+        }
+        assertFalse("l'IA ne finit pas collée à un baril explosif", nearExplosive)
+        assertEquals(0, enemy.ap)
+    }
+}
