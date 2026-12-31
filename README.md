@@ -13,13 +13,13 @@ Interface intégralement en français, jeu hors-ligne, sans publicité, sans tra
 
 ## Résumé de la version 1.2.0
 
-Cette mise à jour rend le jeu plus lisible au quotidien : on comprend ce que fait chaque action, chaque achat et chaque ressource, et chaque tir se voit sur le plateau.
+Cette mise à jour rend le jeu plus clair à prendre en main et plus lisible en combat : on comprend ce que fait chaque action, chaque achat et chaque ressource, et chaque tir se voit sur le plateau. Les sauvegardes de la version 1.1.0 sont conservées telles quelles.
 
-- **Tutoriel & légende intégrés** : un écran « TUTORIEL & LÉGENDE » accessible depuis le menu, et un bouton « ? AIDE » en bataille qui rouvre la même fiche en superposition. Six sections : objectif et déroulement, légende du plateau, actions de combat, base, ressources et achats, campagne et escarmouche, conseils tactiques.
-- **Actions de combat plus lisibles** : la barre d'action sous la carte devient six grandes tuiles (TIRER, capacité de classe, ALERTE, À COUVERT, CAMOUFLAGE, PASSER) avec le détail de l'effet et, si l'action est indisponible, la raison exacte (déjà tiré ce tour, plus de PA, en vue adverse, impossible de se cacher…).
-- **Tirs visibles** : chaque tir, allié comme ennemi, est animé sur le plateau (trait de tir, flash de bouche, impact) avec son résultat affiché directement à l'écran (RATÉ, BOUCLIER, ÉLIMINÉ, CRITIQUE, dégâts, relais détruit).
-- **Achats et recherche expliqués** : en base, le panneau « COMPRENDRE LES RESSOURCES » et les cartes de modules affichent le niveau actuel, le niveau suivant, le coût et la raison d'un éventuel blocage ; la recherche indique l'effet actif, la technologie à débloquer ou les ressources manquantes ; l'escouade détaille le rôle des classes recrutables avant l'achat.
-- **Sélection en combat simplifiée** : un appui sur un opérateur le sélectionne directement ; la tuile TIRER (ou la capacité) arme le ciblage et devient ANNULER tant que le mode est actif.
+- **Un tutoriel et une légende complets** : l'écran « TUTORIEL & LÉGENDE » du menu principal, rouvert en un appui par le bouton « ? AIDE » pendant une bataille, réunit six fiches : « Objectif et déroulement », « Légende du plateau », « Actions de combat », « Base, ressources et achats », « Campagne et escarmouche » et « Conseils tactiques ».
+- **Des actions de combat expliquées** : la barre d'action sous le plateau devient six grandes tuiles (TIRER, capacité de classe, ALERTE, À COUVERT, CAMOUFLAGE, PASSER). Chaque tuile annonce son effet chiffré, ou la raison exacte pour laquelle elle est indisponible (déjà tiré ce tour, plus de PA, action terminée, tour ennemi, en vue adverse, impossible de se cacher…).
+- **Des tirs que l'on voit** : chaque tir, allié comme ennemi, est joué sur le plateau (trait de tir, flash de bouche, impact) avec son résultat affiché en clair : RATÉ, BOUCLIER, ÉLIMINÉ, CRITIQUE, points de vie perdus, relais détruit.
+- **Des achats sans ambiguïté** : la base explique à quoi sert chaque ressource (CR, AL, XE, SC) et affiche, pour chaque module, le niveau actuel, le niveau suivant, le coût et la raison d'un éventuel blocage ; la recherche indique l'effet actif, la technologie à débloquer ou la science manquante ; l'escouade présente le rôle des classes recrutables avant l'engagement.
+- **Une sélection plus directe** : un appui sur un opérateur le sélectionne immédiatement, et la tuile TIRER (ou la capacité) arme le ciblage puis devient ANNULER pour en sortir.
 
 ## Résumé de la version 1.1.0
 
@@ -105,7 +105,7 @@ L'IA n'est pas un script de patrouille : chaque hostile planifie son tour à par
 
 - Mode paysage verrouillé, plein écran immersif, thème sombre spatial à fort contraste.
 - Écran de création de campagne compact : 3 cartes de faction (doctrine, atouts, base et laboratoire), 3 difficultés avec ressources de départ affichées, champ graine.
-- Écran TUTORIEL & LÉGENDE accessible depuis le menu, en six sections : objectif et déroulement, légende du plateau, actions de combat, base, ressources et achats, campagne et escarmouche, conseils tactiques. Le bouton « ? AIDE » rouvre cette fiche en superposition pendant la bataille.
+- Écran TUTORIEL & LÉGENDE accessible depuis le menu, en six sections : « Objectif et déroulement », « Légende du plateau », « Actions de combat », « Base, ressources et achats », « Campagne et escarmouche » et « Conseils tactiques ». Le bouton « ? AIDE » rouvre cette fiche en superposition pendant la bataille.
 - Barre d'action en six tuiles sous le plateau (TIRER, capacité de classe, ALERTE, À COUVERT, CAMOUFLAGE, PASSER) : chaque tuile affiche l'effet chiffré de l'action et, si elle est indisponible, la raison exacte du blocage.
 - Fiche d'unité permanente (PV, armure, visée, mobilité, niveau, arme, capacité), panneau REPÈRES DE COMBAT et journal de combat ; un appui sélectionne directement l'opérateur, le mode ciblage s'arme et s'annule avec la même tuile.
 - Tirs animés sur le plateau : trait de tir, flash de bouche, onde d'impact et libellé de résultat (RATÉ, BOUCLIER, ÉLIMINÉ, CRITIQUE, dégâts, relais détruit), pour les opérateurs comme pour les hostiles.
