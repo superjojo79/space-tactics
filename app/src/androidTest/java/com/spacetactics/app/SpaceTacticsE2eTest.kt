@@ -51,17 +51,36 @@ class SpaceTacticsE2eTest {
             SystemClock.sleep(500)
         }
         runShell("locksettings set-disabled true")
-        runShell("wm dismiss-keyguard")
+        var attempts = 0
+        while (attempts < 10) {
+            runShell("wm dismiss-keyguard")
+            val focus = runShell("dumpsys window | grep -m1 mCurrentFocus || true")
+            val policy = runShell("dumpsys window policy | grep -m1 showing= || true")
+            val locked = focus.contains("NotificationShade") || policy.contains("showing=true")
+            if (!locked) break
+            try {
+                val width = device.displayWidth
+                val height = device.displayHeight
+                device.swipe(width / 2, (height * 0.8f).toInt(), width / 2, (height * 0.2f).toInt(), 20)
+            } catch (_: Exception) {
+                // Le glissement est un secours : certaines images refusent l'injection d'entrées.
+            }
+            SystemClock.sleep(500)
+            attempts++
+        }
         device.pressMenu()
         SystemClock.sleep(500)
     }
 
-    private fun runShell(command: String) {
-        try {
+    private fun runShell(command: String): String {
+        return try {
             val descriptor = instrumentation.uiAutomation.executeShellCommand(command)
-            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
+            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use {
+                it.readBytes().toString(Charsets.UTF_8)
+            }
         } catch (_: Exception) {
             // Certains appareils refusent la commande ; le script CI déverrouille aussi l'écran.
+            ""
         }
     }
 
