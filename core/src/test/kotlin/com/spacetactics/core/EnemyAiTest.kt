@@ -556,4 +556,107 @@ class EnemyAiTest {
         assertFalse("l'IA ne finit pas collée à un baril explosif", nearExplosive)
         assertEquals(0, enemy.ap)
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // Factions humaines : commandant, ombre et missions générées
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun humanCommanderUsesFragGrenadeOnACluster() {
+        val w = 12
+        val h = 8
+        val tiles = openTiles(w, h)
+        val p1 = Pos(3, 4)
+        val p2 = Pos(4, 4)
+        val enemyPos = Pos(7, 4)
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(p1, p2),
+            enemies = listOf(EnemySpawn(EnemyArchetype.HUMAN_COMMANDER, enemyPos))
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT, UnitClass.MARKSMAN), seed = 51L)
+        engine.endPlayerTurn()
+        val commander = engine.livingUnits(Team.ENEMY).single()
+        assertEquals(1, commander.abilityCharges)
+        val players = engine.livingUnits(Team.PLAYER)
+
+        EnemyAi.takeAction(engine, commander)
+
+        assertEquals("la grenade a été consommée", 0, commander.abilityCharges)
+        assertEquals(0, commander.ap)
+        assertTrue("la grenade a été lancée", engine.state.log.any { it.contains("grenade") })
+        for (p in players) {
+            assertTrue("le joueur groupé est touché par la grenade", p.hp < p.maxHp)
+        }
+    }
+
+    @Test
+    fun woundedHumanSpecOpsHidesWhenPossible() {
+        val w = 16
+        val h = 10
+        val tiles = openTiles(w, h)
+        for (y in 1..h - 2) tiles.put(w, 8, y, Tile(TileType.WALL, 0, 0))
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(Pos(2, 6)),
+            enemies = listOf(EnemySpawn(EnemyArchetype.HUMAN_SPEC_OPS, Pos(13, 6), hidden = true))
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 71L)
+        engine.endPlayerTurn()
+        val enemy = engine.livingUnits(Team.ENEMY).single()
+        val player = engine.livingUnits(Team.PLAYER).single()
+        player.hidden = true
+        enemy.hp = 2
+
+        EnemyAi.takeAction(engine, enemy)
+
+        assertTrue("l'ombre blessée se cache", enemy.hidden)
+        assertEquals(0, enemy.ap)
+        assertFalse(enemy.shootUsed)
+    }
+
+    @Test
+    fun resolveEnemyTurnTerminatesOnHumanFactionMissions() {
+        val humanTypes = setOf(
+            EnemyArchetype.HUMAN_TROOPER,
+            EnemyArchetype.HUMAN_HEAVY,
+            EnemyArchetype.HUMAN_SNIPER,
+            EnemyArchetype.HUMAN_SPEC_OPS,
+            EnemyArchetype.HUMAN_COMMANDER
+        )
+        val objectives = listOf(ObjectiveType.ELIMINATE, ObjectiveType.SABOTAGE, ObjectiveType.EXTRACTION, ObjectiveType.SURVIVE)
+        val sizes = listOf(MapSize.SMALL, MapSize.MEDIUM, MapSize.LARGE)
+        for (i in 0 until 12) {
+            val request = MissionRequest(
+                seed = 900L + i * 31L,
+                biome = Biome.values()[i % Biome.values().size],
+                objective = objectives[i % objectives.size],
+                difficulty = Difficulty.values()[i % Difficulty.values().size],
+                mapSize = sizes[i % sizes.size],
+                squadSize = 4,
+                enemyCount = if (i % 3 == 0) 10 else null,
+                faction = com.spacetactics.core.model.Faction.HUMAN_ARCHIVE
+            )
+            val generated = MissionGenerator.generate(request)
+            assertTrue(generated.enemySpawns.all { it.archetype in humanTypes })
+            val squadUnits = listOf(
+                UnitCatalog.playerUnit(UnitClass.ASSAULT, 1, "Op1"),
+                UnitCatalog.playerUnit(UnitClass.MARKSMAN, 2, "Op2"),
+                UnitCatalog.playerUnit(UnitClass.TECHNICIAN, 3, "Op3"),
+                UnitCatalog.playerUnit(UnitClass.SCOUT, 4, "Op4")
+            )
+            val engine = BattleEngine.create(generated, squadUnits)
+            engine.endPlayerTurn()
+            val start = System.nanoTime()
+            val results = engine.resolveEnemyTurn()
+            val elapsedMs = (System.nanoTime() - start) / 1_000_000L
+            assertTrue("la phase ennemie se termine", engine.state.phase != Phase.ENEMY)
+            assertTrue(results.size <= engine.state.units.size + 2)
+            for (enemy in engine.state.units.filter { it.team == Team.ENEMY && it.alive }) {
+                assertEquals("AP épuisés pour ${enemy.name}", 0, enemy.ap)
+                assertTrue("unité marquée comme ayant agi : ${enemy.name}", enemy.acted)
+            }
+            assertTrue("tour ennemi rapide ($elapsedMs ms)", elapsedMs < 10_000L)
+        }
+    }
 }

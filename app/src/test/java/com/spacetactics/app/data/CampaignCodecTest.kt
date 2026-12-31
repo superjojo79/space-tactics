@@ -1,8 +1,12 @@
 package com.spacetactics.app.data
 
 import com.spacetactics.core.campaign.CampaignEngine
+import com.spacetactics.core.campaign.ResearchCatalog
 import com.spacetactics.core.campaign.Resources
 import com.spacetactics.core.model.Difficulty
+import com.spacetactics.core.model.Faction
+import com.spacetactics.core.model.UnitClass
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,10 +46,78 @@ class CampaignCodecTest {
     @Test
     fun `decode rejette une version inconnue ou future`() {
         val root = JSONObject(CampaignCodec.encode(sampleState()))
-        root.put("version", 2)
+        root.put("version", 3)
         assertNull(CampaignCodec.decode(root.toString()))
         root.put("version", 0)
         assertNull(CampaignCodec.decode(root.toString()))
+        root.put("version", -1)
+        assertNull(CampaignCodec.decode(root.toString()))
+    }
+
+    @Test
+    fun `une sauvegarde v1 sans faction migre vers la campagne humaine`() {
+        val original = sampleState().copy(researched = setOf("ballistics", "optics"), missionIndex = 4)
+        val legacy = JSONObject(CampaignCodec.encode(original))
+        legacy.remove("faction")
+        legacy.put("version", 1)
+        val decoded = CampaignCodec.decode(legacy.toString())
+        assertNotNull(decoded)
+        assertEquals(Faction.HUMAN_ARCHIVE, decoded!!.faction)
+        assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `un roster etranger a la faction est rejete`() {
+        val human = JSONObject(CampaignCodec.encode(sampleState()))
+        human.getJSONArray("roster").getJSONObject(0).put("cls", UnitClass.VOID_RAVAGER.name)
+        assertNull(CampaignCodec.decode(human.toString()))
+
+        val xeno = JSONObject(CampaignCodec.encode(CampaignEngine().newCampaign(11L, Difficulty.VETERAN, Faction.VOID_SWARM)))
+        xeno.getJSONArray("roster").getJSONObject(1).put("cls", UnitClass.ASSAULT.name)
+        assertNull(CampaignCodec.decode(xeno.toString()))
+    }
+
+    @Test
+    fun `chaque faction fait un aller-retour complet avec ses classes et ses technologies`() {
+        for (faction in Faction.values()) {
+            val start = CampaignEngine().newCampaign(404L, Difficulty.NIGHTMARE, faction)
+            val techs = ResearchCatalog.forFaction(faction).take(3).map { it.id }.toSet()
+            val original = start.copy(
+                missionIndex = 5,
+                researched = techs,
+                resources = Resources(310, 140, 75, 42),
+                failedAttempts = 1,
+                lastReport = "Rapport $faction"
+            )
+            val json = JSONObject(CampaignCodec.encode(original))
+            assertEquals(2, json.getInt("version"))
+            assertEquals(faction.name, json.getString("faction"))
+            val decoded = CampaignCodec.decode(json.toString())
+            assertNotNull("Décodage $faction", decoded)
+            assertEquals(original, decoded)
+            assertEquals(faction, decoded!!.faction)
+            assertTrue(decoded.researched.all { ResearchCatalog.byId(it)?.faction == faction })
+        }
+    }
+
+    @Test
+    fun `une faction inconnue ou absente est rejetee`() {
+        val root = JSONObject(CampaignCodec.encode(sampleState()))
+        root.put("faction", "PIRATES")
+        assertNull(CampaignCodec.decode(root.toString()))
+        root.remove("faction")
+        assertNull(CampaignCodec.decode(root.toString()))
+    }
+
+    @Test
+    fun `les recherches etrangeres ou inconnues sont ignorees au chargement`() {
+        val original = CampaignEngine().newCampaign(9L, Difficulty.VETERAN, Faction.CINDER_LEGION)
+        val valid = ResearchCatalog.forFaction(Faction.CINDER_LEGION).take(2).map { it.id }
+        val root = JSONObject(CampaignCodec.encode(original))
+        root.put("researched", JSONArray(listOf("ballistics", "void_chitin", "inconnue") + valid))
+        val decoded = CampaignCodec.decode(root.toString())
+        assertNotNull(decoded)
+        assertEquals(valid.toSet(), decoded!!.researched)
     }
 
     @Test

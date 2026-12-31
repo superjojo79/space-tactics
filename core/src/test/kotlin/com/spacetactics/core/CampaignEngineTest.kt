@@ -15,6 +15,7 @@ import com.spacetactics.core.model.Difficulty
 import com.spacetactics.core.model.Faction
 import com.spacetactics.core.model.MapSize
 import com.spacetactics.core.model.ObjectiveType
+import com.spacetactics.core.model.UnitCatalog
 import com.spacetactics.core.model.UnitClass
 import com.spacetactics.core.model.UnitReport
 import kotlin.math.roundToInt
@@ -49,7 +50,8 @@ class CampaignEngineTest {
         runSeed: Long = 42L,
         nextRosterId: Long = 5L,
         completed: Boolean = false,
-        failedAttempts: Int = 0
+        failedAttempts: Int = 0,
+        faction: Faction = Faction.HUMAN_ARCHIVE
     ): CampaignState = CampaignState(
         runSeed = runSeed,
         difficulty = difficulty,
@@ -60,7 +62,8 @@ class CampaignEngineTest {
         roster = roster,
         nextRosterId = nextRosterId,
         completed = completed,
-        failedAttempts = failedAttempts
+        failedAttempts = failedAttempts,
+        faction = faction
     )
 
     private fun assertSuccess(result: CampaignActionResult) {
@@ -345,8 +348,15 @@ class CampaignEngineTest {
 
     @Test
     fun researchCatalogContainsTenConsistentTechnologies() {
-        assertEquals(10, ResearchCatalog.all.size)
-        assertEquals(10, ResearchCatalog.all.map { it.id }.distinct().size)
+        assertEquals(30, ResearchCatalog.all.size)
+        assertEquals(30, ResearchCatalog.all.map { it.id }.distinct().size)
+        for (faction in Faction.values()) {
+            val techs = ResearchCatalog.forFaction(faction)
+            assertEquals("10 technologies pour $faction", 10, techs.size)
+            assertTrue(techs.all { it.faction == faction })
+            assertTrue(ResearchCatalog.all.filter { it.faction == faction }.map { it.id } == techs.map { it.id })
+        }
+        assertEquals(10, ResearchCatalog.forFaction(Faction.HUMAN_ARCHIVE).size)
         ResearchCatalog.all.forEach { def ->
             assertTrue(def.name.isNotBlank())
             assertTrue(def.description.isNotBlank())
@@ -355,8 +365,26 @@ class CampaignEngineTest {
             assertTrue(def.cost.credits + def.cost.alloys + def.cost.xenon + def.cost.science > 0)
             assertTrue(def.cost.science > 0)
             def.prerequisites.forEach { prereq ->
-                assertNotNull("Prérequis inconnu : $prereq", ResearchCatalog.byId(prereq))
+                val prereqDef = ResearchCatalog.byId(prereq)
+                assertNotNull("Prérequis inconnu : $prereq", prereqDef)
+                assertEquals("Prérequis de même faction pour ${def.id}", def.faction, prereqDef!!.faction)
             }
+        }
+        // Chaque arbre de faction est un DAG sans cycle et atteignable depuis les technologies racines.
+        for (faction in Faction.values()) {
+            val techs = ResearchCatalog.forFaction(faction)
+            val reachable = mutableSetOf<String>()
+            var progressed = true
+            while (progressed) {
+                progressed = false
+                for (t in techs) {
+                    if (t.id !in reachable && t.prerequisites.all { it in reachable }) {
+                        reachable += t.id
+                        progressed = true
+                    }
+                }
+            }
+            assertEquals("Arbre entièrement déblocable pour $faction", techs.map { it.id }.toSet(), reachable)
         }
         assertNull(ResearchCatalog.byId("inconnue"))
 
@@ -956,5 +984,279 @@ class CampaignEngineTest {
         assertNull(engine.missionRequest())
         assertTrue(engine.state.resources.credits > 180)
         assertTrue(engine.buildSquad().all { it.level >= 2 })
+    }
+
+    // ------------------------------------------------------ Factions jouables
+
+    @Test
+    fun threePlayableCampaignsHaveDistinctMissionsAndNoSelfConflict() {
+        assertEquals(3, Faction.values().size)
+        assertEquals(CampaignContent.missions, CampaignContent.missionsFor(Faction.HUMAN_ARCHIVE))
+        val titleSets = mutableListOf<Set<String>>()
+        val chapterSignature = listOf(0, 0, 0, 1, 1, 1, 2, 2)
+        for (faction in Faction.values()) {
+            val missions = CampaignContent.missionsFor(faction)
+            assertEquals(8, missions.size)
+            assertEquals((0..7).toList(), missions.map { it.index })
+            assertEquals(chapterSignature, missions.map { it.chapter })
+            assertEquals(8, missions.map { it.title }.distinct().size)
+            assertEquals(8, missions.map { it.briefing }.distinct().size)
+            assertTrue(missions.all { it.briefing.length > 80 })
+            assertTrue("Aucune auto-affrontement pour $faction", missions.all { it.faction != faction })
+            assertEquals("Un seul chapitre par palier", 3, missions.map { it.chapterTitle }.distinct().size)
+            titleSets += missions.map { it.title }.toSet()
+        }
+        for (i in titleSets.indices) for (j in i + 1 until titleSets.size) {
+            assertTrue("Titres distincts entre campagnes", (titleSets[i] intersect titleSets[j]).isEmpty())
+        }
+        val chapterTitles = Faction.values().map { f -> CampaignContent.missionsFor(f).first().chapterTitle }
+        assertEquals(3, chapterTitles.distinct().size)
+
+        val endings = Faction.values().map { CampaignContent.endingTitle(it) to CampaignContent.endingText(it) }
+        assertEquals(3, endings.map { it.first }.distinct().size)
+        assertEquals(3, endings.map { it.second }.distinct().size)
+        assertTrue(endings.all { it.first.isNotBlank() && it.second.length > 60 })
+        assertEquals(
+            "l'aube noire est repoussée et le système est sauvé",
+            CampaignContent.endingReportSummary(Faction.HUMAN_ARCHIVE)
+        )
+        assertEquals(3, Faction.values().map { CampaignContent.endingReportSummary(it) }.distinct().size)
+    }
+
+    @Test
+    fun factionRostersAndStartingResourcesAreDistinct() {
+        val expectedStart = mapOf(
+            (Faction.HUMAN_ARCHIVE to Difficulty.VETERAN) to Resources(180, 70, 20, 6),
+            (Faction.VOID_SWARM to Difficulty.VETERAN) to Resources(160, 55, 30, 8),
+            (Faction.CINDER_LEGION to Difficulty.VETERAN) to Resources(190, 80, 12, 4),
+            (Faction.VOID_SWARM to Difficulty.RECRUIT) to Resources(200, 70, 35, 10),
+            (Faction.CINDER_LEGION to Difficulty.NIGHTMARE) to Resources(160, 70, 10, 3)
+        )
+        for ((key, res) in expectedStart) {
+            assertEquals(res, CampaignEngine.startingResources(key.first, key.second))
+        }
+        for (faction in Faction.values()) for (difficulty in Difficulty.values()) {
+            val engine = CampaignEngine()
+            val state = engine.newCampaign(555L, difficulty, faction)
+            assertEquals(faction, state.faction)
+            assertEquals(CampaignEngine.startingResources(faction, difficulty), state.resources)
+            assertEquals(4, state.roster.size)
+            assertEquals(UnitCatalog.classesFor(faction), state.roster.map { it.cls })
+            assertEquals(4, state.roster.map { it.cls }.distinct().size)
+            assertEquals(4, state.roster.map { it.name }.distinct().size)
+            assertTrue(state.roster.all { it.level == 1 && it.xp == 0 && it.kills == 0 })
+            assertEquals(5L, state.nextRosterId)
+            assertTrue(state.lastReport.isNotBlank())
+        }
+        assertEquals(
+            listOf(UnitClass.VOID_RAVAGER, UnitClass.VOID_SPITTER, UnitClass.VOID_WEAVER, UnitClass.VOID_STALKER),
+            UnitCatalog.classesFor(Faction.VOID_SWARM)
+        )
+        assertEquals(
+            listOf(UnitClass.CINDER_BREACHER, UnitClass.CINDER_SHARPSHOOTER, UnitClass.CINDER_SAPPER, UnitClass.CINDER_RAIDER),
+            UnitCatalog.classesFor(Faction.CINDER_LEGION)
+        )
+        assertEquals(12, UnitCatalog.classesFor(Faction.HUMAN_ARCHIVE).size + UnitCatalog.classesFor(Faction.VOID_SWARM).size + UnitCatalog.classesFor(Faction.CINDER_LEGION).size)
+        assertEquals(12, UnitClass.values().toSet().size)
+
+        // Les 3 campagnes démarrent avec des rosters et des doctrines de départ distincts.
+        val human = CampaignEngine().newCampaign(1L, Difficulty.VETERAN, Faction.HUMAN_ARCHIVE)
+        val void = CampaignEngine().newCampaign(1L, Difficulty.VETERAN, Faction.VOID_SWARM)
+        val cinder = CampaignEngine().newCampaign(1L, Difficulty.VETERAN, Faction.CINDER_LEGION)
+        assertEquals(3, listOf(human.roster, void.roster, cinder.roster).map { r -> r.map { it.name }.toSet() }.distinct().size)
+        assertEquals(3, listOf(human.resources, void.resources, cinder.resources).distinct().size)
+    }
+
+    @Test
+    fun researchIsStrictlyRestrictedToPlayerFaction() {
+        val voidEngine = CampaignEngine(stateWith(faction = Faction.VOID_SWARM))
+        assertTrue(voidEngine.isResearchAvailable(ResearchCatalog.VOID_CHITIN))
+        assertTrue(voidEngine.canResearch(ResearchCatalog.VOID_CHITIN))
+        // Technologie humaine étrangère : ni disponible, ni lançable, état inchangé.
+        val before = voidEngine.state
+        assertFalse(voidEngine.isResearchAvailable(ResearchCatalog.BALLISTICS))
+        assertFalse(voidEngine.canResearch(ResearchCatalog.BALLISTICS))
+        val denied = voidEngine.startResearch(ResearchCatalog.BALLISTICS)
+        assertFailure(denied)
+        assertTrue(denied.message.contains(Faction.HUMAN_ARCHIVE.label))
+        assertEquals(before, voidEngine.state)
+        // Prérequis internes à la faction.
+        assertFalse(voidEngine.isResearchAvailable(ResearchCatalog.VOID_EYES))
+        val richVoid = CampaignEngine(
+            stateWith(faction = Faction.VOID_SWARM, researched = setOf(ResearchCatalog.VOID_FANGS))
+        )
+        assertTrue(richVoid.isResearchAvailable(ResearchCatalog.VOID_EYES))
+        assertSuccess(richVoid.startResearch(ResearchCatalog.VOID_EYES))
+        assertTrue(ResearchCatalog.VOID_EYES in richVoid.state.researched)
+
+        val cinderEngine = CampaignEngine(stateWith(faction = Faction.CINDER_LEGION))
+        assertTrue(cinderEngine.isResearchAvailable(ResearchCatalog.CINDER_PLATES))
+        val deniedVoid = cinderEngine.startResearch(ResearchCatalog.VOID_CHITIN)
+        assertFailure(deniedVoid)
+        assertTrue(deniedVoid.message.contains(Faction.VOID_SWARM.label))
+        assertFailure(cinderEngine.startResearch(ResearchCatalog.CINDER_THERMOBARIC))
+
+        val humanEngine = CampaignEngine(stateWith(faction = Faction.HUMAN_ARCHIVE))
+        val deniedCinder = humanEngine.startResearch(ResearchCatalog.CINDER_AMMO)
+        assertFailure(deniedCinder)
+        assertTrue(deniedCinder.message.contains(Faction.CINDER_LEGION.label))
+        // Les technologies racines des trois arbres coûtent bien des ressources.
+        assertSuccess(humanEngine.startResearch(ResearchCatalog.BALLISTICS))
+        assertSuccess(voidEngine.startResearch(ResearchCatalog.VOID_CHITIN))
+        assertSuccess(cinderEngine.startResearch(ResearchCatalog.CINDER_PLATES))
+    }
+
+    @Test
+    fun factionDoctrinesApplyTheirOwnBonuses() {
+        val voidBaseline = CampaignEngine(stateWith(faction = Faction.VOID_SWARM)).doctrine()
+        assertEquals(0, voidBaseline.armor)
+        val voidChitin = CampaignEngine(
+            stateWith(faction = Faction.VOID_SWARM, researched = setOf(ResearchCatalog.VOID_CHITIN))
+        ).doctrine()
+        assertEquals(voidBaseline.armor + 1, voidChitin.armor)
+
+        // Une technologie étrangère présente dans l'état est ignorée par la doctrine.
+        val ignored = CampaignEngine(
+            stateWith(
+                faction = Faction.VOID_SWARM,
+                researched = setOf(ResearchCatalog.BALLISTICS, ResearchCatalog.VOID_CHITIN)
+            )
+        ).doctrine()
+        assertEquals(voidBaseline.rangedDamage, ignored.rangedDamage)
+        assertEquals(voidBaseline.armor + 1, ignored.armor)
+
+        val voidFangs = CampaignEngine(
+            stateWith(faction = Faction.VOID_SWARM, researched = setOf(ResearchCatalog.VOID_FANGS))
+        ).doctrine()
+        assertEquals(voidBaseline.rangedDamage + 1, voidFangs.rangedDamage)
+        val voidHarvest = CampaignEngine(
+            stateWith(faction = Faction.VOID_SWARM, researched = setOf(ResearchCatalog.VOID_FANGS, ResearchCatalog.VOID_HARVEST))
+        ).doctrine()
+        assertEquals(1.15, voidHarvest.rewardMultiplier, 1e-9)
+        val voidSpores = CampaignEngine(
+            stateWith(faction = Faction.VOID_SWARM, researched = setOf(ResearchCatalog.VOID_INSTINCT, ResearchCatalog.VOID_SPORES))
+        ).doctrine()
+        assertEquals(1, voidSpores.grenadeRadiusBonus)
+        assertEquals(1, voidSpores.grenadeDamageBonus)
+        val voidCarapace = CampaignEngine(
+            stateWith(faction = Faction.VOID_SWARM, researched = setOf(ResearchCatalog.VOID_CHITIN, ResearchCatalog.VOID_CARAPACE))
+        ).doctrine()
+        assertEquals(voidBaseline.maxHp + 3, voidCarapace.maxHp)
+        assertEquals(voidBaseline.armor + 2, voidCarapace.armor)
+        val voidSymbiosis = CampaignEngine(
+            stateWith(faction = Faction.VOID_SWARM, researched = setOf(ResearchCatalog.VOID_CHITIN, ResearchCatalog.VOID_SYMBIOSIS))
+        ).doctrine()
+        assertEquals(2, voidSymbiosis.firstHitShield)
+
+        val cinderBaseline = CampaignEngine(stateWith(faction = Faction.CINDER_LEGION)).doctrine()
+        val cinderPlates = CampaignEngine(
+            stateWith(faction = Faction.CINDER_LEGION, researched = setOf(ResearchCatalog.CINDER_PLATES))
+        ).doctrine()
+        assertEquals(cinderBaseline.armor + 1, cinderPlates.armor)
+        val cinderAmmo = CampaignEngine(
+            stateWith(faction = Faction.CINDER_LEGION, researched = setOf(ResearchCatalog.CINDER_AMMO))
+        ).doctrine()
+        assertEquals(cinderBaseline.rangedDamage + 1, cinderAmmo.rangedDamage)
+        val cinderContracts = CampaignEngine(
+            stateWith(faction = Faction.CINDER_LEGION, researched = setOf(ResearchCatalog.CINDER_AMMO, ResearchCatalog.CINDER_CONTRACTS))
+        ).doctrine()
+        assertEquals(1.15, cinderContracts.rewardMultiplier, 1e-9)
+        // Cumul QG + contrat cendré.
+        val cinderStacked = CampaignEngine(
+            stateWith(
+                faction = Faction.CINDER_LEGION,
+                modules = ModuleLevels(command = 2),
+                researched = setOf(ResearchCatalog.CINDER_AMMO, ResearchCatalog.CINDER_CONTRACTS)
+            )
+        ).doctrine()
+        assertEquals(1.1 * 1.15, cinderStacked.rewardMultiplier, 1e-9)
+
+        // Les classes xeno et cendre reçoivent bien la doctrine (et le bonus d'armure de faction).
+        val voidSquad = CampaignEngine(
+            stateWith(
+                faction = Faction.VOID_SWARM,
+                roster = defaultRoster().map {
+                    when (it.id) {
+                        1L -> it.copy(cls = UnitClass.VOID_RAVAGER)
+                        2L -> it.copy(cls = UnitClass.VOID_SPITTER)
+                        3L -> it.copy(cls = UnitClass.VOID_WEAVER)
+                        else -> it.copy(cls = UnitClass.VOID_STALKER)
+                    }
+                },
+                researched = setOf(ResearchCatalog.VOID_CHITIN)
+            )
+        ).buildSquad()
+        assertEquals(4, voidSquad.size)
+        val ravager = voidSquad.first { it.cls == UnitClass.VOID_RAVAGER }
+        assertEquals(1, ravager.armor)
+        assertTrue(voidSquad.all { it.isPlayer })
+    }
+
+    @Test
+    fun recruitOnlyFactionClassesAndUniqueNamesAcrossFactions() {
+        for (faction in Faction.values()) {
+            val start = CampaignEngine().newCampaign(77L, Difficulty.VETERAN, faction)
+            val engine = CampaignEngine(
+                start.copy(resources = rich(), modules = ModuleLevels(command = 3, barracks = 3))
+            )
+            val foreign = UnitClass.values().first { it !in UnitCatalog.classesFor(faction) }
+            assertFalse(engine.canRecruit(foreign))
+            val before = engine.state
+            val denied = engine.recruit(foreign)
+            assertFailure(denied)
+            assertTrue(denied.message.contains(faction.label))
+            assertEquals(before, engine.state)
+
+            for (cls in UnitCatalog.classesFor(faction)) {
+                assertTrue(engine.canRecruit(cls))
+                assertSuccess(engine.recruit(cls))
+            }
+            assertEquals(8, engine.state.roster.size)
+            assertEquals(8, engine.state.roster.map { it.name }.distinct().size)
+            assertTrue(engine.state.roster.drop(4).all { it.cls in UnitCatalog.classesFor(faction) })
+            assertFalse(engine.canRecruit(UnitCatalog.classesFor(faction).first()))
+            assertFailure(engine.recruit(UnitCatalog.classesFor(faction).first()))
+        }
+    }
+
+    @Test
+    fun eachFactionCampaignCanBeCompletedWithItsOwnRequestAndEnding() {
+        for (faction in Faction.values()) {
+            val engine = CampaignEngine()
+            engine.newCampaign(2027L, Difficulty.VETERAN, faction)
+            var played = 0
+            while (!engine.state.completed) {
+                val def = engine.currentMission()!!
+                assertEquals(faction, engine.state.faction)
+                assertEquals(CampaignContent.missionsFor(faction)[played], def)
+                val request = engine.missionRequest()!!
+                assertEquals(def.faction, request.faction)
+                assertNotEquals(faction, request.faction)
+                val squad = engine.buildSquad()
+                assertEquals(4, squad.size)
+                assertTrue(squad.all { it.cls in UnitCatalog.classesFor(faction) })
+                val reports = squad.map { unit ->
+                    UnitReport(
+                        rosterId = unit.rosterId,
+                        name = unit.name,
+                        cls = unit.cls!!,
+                        survived = true,
+                        kills = 1
+                    )
+                }
+                assertSuccess(engine.completeMission(reports))
+                played++
+                assertEquals(played, engine.state.missionIndex)
+            }
+            assertEquals(8, played)
+            assertTrue(engine.state.completed)
+            assertNull(engine.currentMission())
+            assertNull(engine.missionRequest())
+            assertEquals(faction, engine.state.faction)
+            assertTrue(engine.state.lastReport.contains("Campagne terminée"))
+            assertTrue(engine.state.lastReport.contains(CampaignContent.endingReportSummary(faction)))
+            assertFailure(engine.completeMission(emptyList()))
+            assertFailure(engine.failMission())
+        }
     }
 }

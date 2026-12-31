@@ -122,6 +122,22 @@ MUTANTS: list[Mutant] = [
         "Plafond d'ennemis générés ramené de 14 à 5.",
         "generation",
     ),
+    Mutant(
+        "FAC-01",
+        "core/src/main/kotlin/com/spacetactics/core/campaign/CampaignEngine.kt",
+        "if (def.faction != state.faction) continue",
+        "if (def.faction != state.faction && def.id.isEmpty()) continue",
+        "La doctrine applique aussi les technologies des factions étrangères.",
+        "factions",
+    ),
+    Mutant(
+        "FAC-02",
+        "core/src/main/kotlin/com/spacetactics/core/campaign/CampaignEngine.kt",
+        "cls in UnitCatalog.classesFor(state.faction) &&",
+        "cls in UnitClass.values() &&",
+        "Le recrutement accepte les classes de toutes les factions.",
+        "factions",
+    ),
 ]
 
 

@@ -31,6 +31,7 @@ import com.spacetactics.app.ui.Palette
 import com.spacetactics.app.ui.StarfieldView
 import com.spacetactics.app.ui.button
 import com.spacetactics.app.ui.chip
+import com.spacetactics.app.ui.classAccent
 import com.spacetactics.app.ui.dp
 import com.spacetactics.app.ui.heading
 import com.spacetactics.app.ui.hSpace
@@ -245,21 +246,21 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         root.addView(hero, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        hero.addView(label("CROISADE ORBITALE  ·  TACTIQUE AU TOUR PAR TOUR", 10.5f, Palette.CYAN, bold = true, letterSpacing = 0.16f))
+        hero.addView(label("TROIS CAMPAGNES DE FACTION  ·  TACTIQUE AU TOUR PAR TOUR", 10.5f, Palette.CYAN, bold = true, letterSpacing = 0.14f))
         hero.addView(vSpace(4))
-        hero.addView(heading("SPACE\nTACTICS", 49f, Palette.TEXT).apply {
+        hero.addView(heading("SPACE\nTACTICS", 45f, Palette.TEXT).apply {
             setLineSpacing(dp(1f).toFloat(), 0.9f)
         })
         hero.addView(vSpace(2))
-        hero.addView(label("LES CENDRES DU VOILE", 17f, Palette.AMBER, bold = true, condensed = true, letterSpacing = 0.2f))
-        hero.addView(vSpace(9))
+        hero.addView(label("LES CENDRES DU VOILE", 16f, Palette.AMBER, bold = true, condensed = true, letterSpacing = 0.2f))
+        hero.addView(vSpace(8))
         hero.addView(label(
-            "L'humanité a bâti des colonies au bord du gouffre. Au-delà de Neptune, quelque chose a répondu.\n" +
-                "Commandez une escouade, fortifiez votre arche orbitale et percez le secret de la Ruche.",
-            12f, Palette.MUTED
-        ).apply { maxLines = 4; setLineSpacing(dp(2f).toFloat(), 1.08f) })
-        hero.addView(vSpace(12))
-        hero.addView(label("CAMPAGNE EN 3 CHAPITRES  ·  8 OPÉRATIONS  ·  BASE & RECHERCHE  ·  ESCARMOUCHE GÉNÉRÉE", 9.5f, Palette.DIM, bold = true, letterSpacing = 0.07f))
+            "L'humanité a bâti des colonies au bord du gouffre. Au-delà de Neptune, la Ruche s'est éveillée et les Cendres vendent leur feu.\n" +
+                "Choisissez votre camp : Arche humaine, Essaim du Voile ou Légion Cendrée. Chacun a sa base, ses classes, ses technologies et ses huit missions.",
+            11.5f, Palette.MUTED
+        ).apply { maxLines = 5; setLineSpacing(dp(2f).toFloat(), 1.06f) })
+        hero.addView(vSpace(10))
+        hero.addView(label("3 CAMPAGNES DE FACTION  ·  24 OPÉRATIONS  ·  BASE & RECHERCHE  ·  ESCARMOUCHE GÉNÉRÉE", 9.2f, Palette.DIM, bold = true, letterSpacing = 0.04f))
 
         val menu = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -273,15 +274,15 @@ class MainActivity : ComponentActivity() {
         menu.addView(label("TERMINAL DE COMMANDEMENT", 10f, Palette.MUTED, bold = true, letterSpacing = 0.12f))
         menu.addView(vSpace(7))
         if (saved != null) {
-            val def = CampaignContent.missions.getOrNull(saved.missionIndex)
-            val stateLabel = if (saved.completed) "Campagne accomplie" else "Opération ${saved.missionIndex + 1}/${CampaignContent.MISSION_COUNT} · ${def?.title ?: ""}"
+            val def = CampaignContent.missionsFor(saved.faction).getOrNull(saved.missionIndex)
+            val stateLabel = if (saved.completed) "${saved.faction.label} · Campagne accomplie" else "${saved.faction.label} · Opération ${saved.missionIndex + 1}/${CampaignContent.MISSION_COUNT} · ${def?.title ?: ""}"
             val cont = button("CONTINUER LA CAMPAGNE", HudButton.Kind.PRIMARY, 1f) { campaign?.let { showBase(BaseTab.OPERATIONS) } ?: showCampaignSetup() }
             cont.tag = "btn_continue"
             cont.minimumHeight = dp(46f)
             menu.addView(cont, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             menu.addView(label(stateLabel + "  ·  ${saved.difficulty.label}", 10.5f, Palette.MUTED).apply {
                 setPadding(dp(3f), dp(4f), dp(3f), dp(6f))
-                maxLines = 1
+                maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
             val newBtn = button("NOUVELLE CAMPAGNE", HudButton.Kind.SECONDARY, 1f) { showCampaignSetup() }
@@ -293,7 +294,7 @@ class MainActivity : ComponentActivity() {
             newBtn.tag = "btn_new_campaign"
             newBtn.minimumHeight = dp(46f)
             menu.addView(newBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            menu.addView(label("8 missions scénarisées, base évolutive, 10 technologies", 10.5f, Palette.MUTED).apply {
+            menu.addView(label("3 factions jouables · 8 missions et 10 technologies par faction", 10.5f, Palette.MUTED).apply {
                 setPadding(dp(3f), dp(4f), dp(3f), dp(6f))
             })
         }
@@ -330,32 +331,87 @@ class MainActivity : ComponentActivity() {
     // ---------------------------------------------------------------------
 
     private fun showCampaignSetup() {
+        var selectedFaction = Faction.HUMAN_ARCHIVE
         var selected = Difficulty.VETERAN
         var seedText = ""
 
         fun render() {
             val root = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(20f), dp(20f), dp(20f), dp(20f))
+                setPadding(dp(14f), dp(10f), dp(14f), dp(8f))
             }
             val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             root.addView(top)
-            val back = HudButton(this, "‹ MENU", HudButton.Kind.GHOST) { showMainMenu() }.apply { tag = "btn_campaign_back" }
+            val back = HudButton(this, "‹ MENU", HudButton.Kind.GHOST) { showMainMenu() }.apply {
+                tag = "btn_campaign_back"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                minimumHeight = dp(30f)
+                setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
+            }
             top.addView(back)
             top.addView(hSpace(10))
-            top.addView(heading("NOUVELLE CAMPAGNE", 25f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            top.addView(heading("NOUVELLE CAMPAGNE", 22f))
+            top.addView(hSpace(10))
+            top.addView(label("CAMPAGNE PAR FACTION  ·  3 CHEMINS D'ÉVOLUTION", 9.5f, Palette.MUTED, bold = true, letterSpacing = 0.08f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { gravity = Gravity.END })
             root.addView(vSpace(3))
-            root.addView(label("Choisissez la pression subie par l'Arche. Les ressources de départ et la puissance ennemie varient.", 12f, Palette.MUTED))
-            root.addView(vSpace(11))
+            root.addView(label("Choisissez votre faction et la pression : chaque camp a sa base, ses classes, ses technologies et ses 8 missions.", 11f, Palette.MUTED).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            root.addView(vSpace(5))
 
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            root.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            for (difficulty in Difficulty.values()) {
-                val isSelected = difficulty == selected
+            val factionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            root.addView(factionRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            for (faction in Faction.values()) {
+                val isSelected = faction == selectedFaction
+                val accent = factionAccent(faction)
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = roundedBg(if (isSelected) Color.rgb(15, 40, 50) else Palette.PANEL, 13f, if (isSelected) Palette.CYAN else Palette.BORDER, if (isSelected) 1.8f else 1f)
-                    setPadding(dp(13f), dp(11f), dp(13f), dp(11f))
+                    background = roundedBg(
+                        if (isSelected) Color.rgb(15, 40, 50) else Palette.PANEL,
+                        12f,
+                        if (isSelected) accent else Palette.BORDER,
+                        if (isSelected) 1.8f else 1f
+                    )
+                    setPadding(dp(11f), dp(7f), dp(11f), dp(7f))
+                    isClickable = true
+                    isFocusable = true
+                    tag = "faction_${faction.name}"
+                    setOnClickListener {
+                        selectedFaction = faction
+                        render()
+                    }
+                }
+                val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                titleRow.addView(heading(faction.label.uppercase(), 15.5f, if (isSelected) accent else Palette.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                if (isSelected) titleRow.addView(label("◆ CHOISIE", 8.5f, accent, bold = true, letterSpacing = 0.04f))
+                card.addView(titleRow)
+                card.addView(label(faction.doctrineLabel.uppercase(), 9f, Palette.AMBER, bold = true, letterSpacing = 0.06f))
+                card.addView(vSpace(2))
+                card.addView(label(faction.summary, 10f, Palette.TEXT).apply {
+                    maxLines = 2
+                    setLineSpacing(dp(1f).toFloat(), 1.02f)
+                })
+                card.addView(vSpace(2))
+                card.addView(label("Base : ${faction.baseLabel}  ·  ${faction.researchLabel}", 9f, Palette.CYAN, bold = true, mono = false).apply {
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                factionRow.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    if (faction != Faction.HUMAN_ARCHIVE) marginStart = dp(7f)
+                })
+            }
+            root.addView(vSpace(5))
+
+            val diffRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            root.addView(diffRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            for (difficulty in Difficulty.values()) {
+                val isSelected = difficulty == selected
+                val accent = factionAccent(selectedFaction)
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = roundedBg(if (isSelected) Color.rgb(15, 40, 50) else Palette.PANEL, 12f, if (isSelected) accent else Palette.BORDER, if (isSelected) 1.8f else 1f)
+                    setPadding(dp(11f), dp(7f), dp(11f), dp(7f))
                     isClickable = true
                     isFocusable = true
                     tag = "difficulty_${difficulty.name}"
@@ -365,55 +421,68 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val desc = when (difficulty) {
-                    Difficulty.RECRUIT -> "Une première expédition. Ennemis moins nombreux et moins précis, ressources abondantes."
+                    Difficulty.RECRUIT -> "Première expédition : ennemis moins nombreux et moins précis, ressources abondantes."
                     Difficulty.VETERAN -> "L'expérience de référence : chaque couvert compte, chaque tir doit être choisi."
                     Difficulty.NIGHTMARE -> "Ennemis renforcés et plus nombreux. La science se mérite. Une erreur coûte un nom."
                 }
-                val startRes = when (difficulty) {
-                    Difficulty.RECRUIT -> "Départ : 220 CR · 90 AL · 25 XE · 8 SC"
-                    Difficulty.VETERAN -> "Départ : 180 CR · 70 AL · 20 XE · 6 SC"
-                    Difficulty.NIGHTMARE -> "Départ : 150 CR · 60 AL · 15 XE · 4 SC"
-                }
                 val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                titleRow.addView(heading(difficulty.label.uppercase(), 19f, if (isSelected) Palette.CYAN else Palette.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                if (isSelected) titleRow.addView(label("◆ SÉLECTIONNÉ", 9.5f, Palette.CYAN, bold = true, letterSpacing = 0.05f))
+                titleRow.addView(heading(difficulty.label.uppercase(), 16f, if (isSelected) accent else Palette.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                if (isSelected) titleRow.addView(label("◆", 10f, accent, bold = true))
                 card.addView(titleRow)
-                card.addView(vSpace(6))
-                card.addView(label(desc, 11.5f, Palette.TEXT).apply { maxLines = 4; setLineSpacing(dp(2f).toFloat(), 1.05f) })
-                card.addView(vSpace(6))
-                card.addView(label(startRes, 10f, Palette.AMBER, bold = true, mono = true))
-                row.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                    if (difficulty != Difficulty.RECRUIT) marginStart = dp(9f)
+                card.addView(vSpace(2))
+                card.addView(label(desc, 10f, Palette.TEXT).apply { maxLines = 2; setLineSpacing(dp(1f).toFloat(), 1.02f) })
+                card.addView(vSpace(2))
+                val startRes = CampaignEngine.startingResources(selectedFaction, difficulty)
+                card.addView(label("Départ : ${startRes.credits} CR · ${startRes.alloys} AL · ${startRes.xenon} XE · ${startRes.science} SC", 9.2f, Palette.AMBER, bold = true, mono = true).apply {
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                diffRow.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    if (difficulty != Difficulty.RECRUIT) marginStart = dp(7f)
                 })
             }
-            root.addView(vSpace(10))
+            root.addView(vSpace(5))
 
             val seedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             root.addView(seedRow)
-            seedRow.addView(label("GRAINE DE CAMPAGNE", 10.5f, Palette.MUTED, bold = true, letterSpacing = 0.08f))
-            seedRow.addView(hSpace(10))
+            seedRow.addView(label("GRAINE DE CAMPAGNE", 10f, Palette.MUTED, bold = true, letterSpacing = 0.07f))
+            seedRow.addView(hSpace(8))
             val edit = seedEditText(seedText, { seedText = it.filter { ch -> ch.isDigit() } }, "campaign_seed")
             seedRow.addView(edit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             seedRow.addView(hSpace(8))
-            seedRow.addView(label("Vide = aléatoire. Une graine fixe rejoue la même guerre.", 10.5f, Palette.DIM))
-            root.addView(vSpace(10))
+            seedRow.addView(label("Vide = aléatoire. Une graine fixe rejoue la même guerre.", 9.5f, Palette.DIM))
+            root.addView(vSpace(5))
 
-            val launch = HudButton(this, "FONDER L'ARCHE ET LANCER LA CAMPAGNE", HudButton.Kind.PRIMARY) {
+            val launchLabel = when (selectedFaction) {
+                Faction.HUMAN_ARCHIVE -> "FONDER L'ARCHE ET LANCER LA CAMPAGNE"
+                Faction.VOID_SWARM -> "ÉVEILLER LA RUCHE ET LANCER LA CAMPAGNE"
+                Faction.CINDER_LEGION -> "SIGNER LE CONTRAT ET LANCER LA CAMPAGNE"
+            }
+            val launch = HudButton(this, launchLabel, HudButton.Kind.PRIMARY) {
                 val seed = seedText.toLongOrNull() ?: ((System.nanoTime() and 0x7FFFFFFFL) xor (System.currentTimeMillis() shl 7))
-                val start = { createNewCampaign(seed, selected) }
+                val start = { createNewCampaign(seed, selected, selectedFaction) }
                 if (store.load() != null) {
                     confirmDialog("ÉCRASER LA CAMPAGNE ACTUELLE ?", "La sauvegarde existante sera remplacée par cette nouvelle expédition.", "ÉCRASER ET LANCER") { start() }
                 } else start()
-            }.apply { tag = "btn_start_campaign" }
+            }.apply {
+                tag = "btn_start_campaign"
+                minimumHeight = dp(40f)
+            }
             root.addView(launch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             setScreen(root)
         }
         render()
     }
 
-    private fun createNewCampaign(seed: Long, difficulty: Difficulty) {
+    private fun factionAccent(faction: Faction): Int = when (faction) {
+        Faction.HUMAN_ARCHIVE -> Palette.CYAN
+        Faction.VOID_SWARM -> Color.rgb(235, 105, 170)
+        Faction.CINDER_LEGION -> Palette.AMBER
+    }
+
+    private fun createNewCampaign(seed: Long, difficulty: Difficulty, faction: Faction) {
         val engine = CampaignEngine()
-        engine.newCampaign(seed, difficulty)
+        engine.newCampaign(seed, difficulty, faction)
         campaign = engine
         persistCampaign()
         currentBaseTab = BaseTab.OPERATIONS
@@ -438,7 +507,7 @@ class MainActivity : ComponentActivity() {
         top.addView(hSpace(10))
         val def = engine.currentMission()
         val loc = label(
-            if (state.completed) "CAMPAGNE ACCOMPLIE" else "OP. ${state.missionIndex + 1}/${CampaignContent.MISSION_COUNT}  ·  ${def?.title ?: ""}",
+            if (state.completed) "${state.faction.label.uppercase()}  ·  CAMPAGNE ACCOMPLIE" else "${state.faction.label.uppercase()}  ·  OP. ${state.missionIndex + 1}/${CampaignContent.MISSION_COUNT}  ·  ${def?.title ?: ""}",
             10.5f, Palette.MUTED, bold = true, letterSpacing = 0.04f
         ).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         top.addView(loc, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -521,17 +590,16 @@ class MainActivity : ComponentActivity() {
         if (state.completed) {
             val card = panel(14f, Palette.PANEL, Palette.GREEN).apply { setPadding(dp(22f), dp(18f), dp(22f), dp(18f)) }
             content.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            card.addView(label("CAMPAGNE ACCOMPLIE", 11f, Palette.GREEN, bold = true, letterSpacing = 0.16f))
+            card.addView(label("CAMPAGNE ACCOMPLIE  ·  ${state.faction.label.uppercase()}", 11f, Palette.GREEN, bold = true, letterSpacing = 0.16f))
             card.addView(vSpace(4))
-            card.addView(heading("L'AUBE NOIRE EST DERRIÈRE VOUS", 28f))
+            card.addView(heading(CampaignContent.endingTitle(state.faction), 28f))
             card.addView(vSpace(7))
             card.addView(label(
-                "La Ruche est réduite au silence et la Légion Cendrée a payé sa trahison. Les noms tombés au combat restent gravés dans les anneaux de l'Arche. " +
-                    "L'espace, lui, n'a pas fini de murmurer.",
+                CampaignContent.endingText(state.faction),
                 13f, Palette.TEXT
             ).apply { setLineSpacing(dp(2f).toFloat(), 1.1f) })
             card.addView(vSpace(12))
-            card.addView(label("${state.roster.size} survivant(s)  ·  ${state.researched.size}/10 technologies  ·  ${state.difficulty.label}", 12f, Palette.MUTED, mono = true))
+            card.addView(label("${state.roster.size} survivant(s)  ·  ${state.researched.size}/${ResearchCatalog.forFaction(state.faction).size} technologies  ·  ${state.difficulty.label}", 12f, Palette.MUTED, mono = true))
             card.addView(vSpace(12))
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val again = HudButton(this, "NOUVELLE CAMPAGNE", HudButton.Kind.PRIMARY) { showCampaignSetup() }.apply { tag = "btn_new_campaign_from_base" }
@@ -575,7 +643,7 @@ class MainActivity : ComponentActivity() {
         row.addView(right)
         right.addView(label("RENSEIGNEMENT", 10f, Palette.CYAN, bold = true, letterSpacing = 0.11f))
         right.addView(vSpace(5))
-        right.addView(label("Théâtre   ${def.biome.label}\nAdversaire   ${def.faction.label}\nMenace   ${def.threatLabel}\nDifficulté   ${state.difficulty.label}\nHostiles   ${request?.enemyCount ?: def.baseEnemyCount}", 11f, Palette.TEXT, mono = true).apply {
+        right.addView(label("Campagne   ${state.faction.label}\nThéâtre   ${def.biome.label}\nAdversaire   ${def.faction.label}\nMenace   ${def.threatLabel}\nDifficulté   ${state.difficulty.label}\nHostiles   ${request?.enemyCount ?: def.baseEnemyCount}", 11f, Palette.TEXT, mono = true).apply {
             setLineSpacing(dp(2f).toFloat(), 1.05f)
         })
         right.addView(vSpace(7))
@@ -614,7 +682,7 @@ class MainActivity : ComponentActivity() {
     private fun buildBaseTab(engine: CampaignEngine): View {
         val state = engine.state
         val (scroll, content) = scrollContainer()
-        content.addView(label("DÉVELOPPEMENT DE L'ARCHE ORBITALE", 10f, Palette.MUTED, bold = true, letterSpacing = 0.11f).apply {
+        content.addView(label("DÉVELOPPEMENT — ${state.faction.baseLabel.uppercase()}", 10f, Palette.MUTED, bold = true, letterSpacing = 0.11f).apply {
             setPadding(dp(2f), 0, 0, dp(5f))
         })
         val modules = BaseModule.values()
@@ -691,11 +759,12 @@ class MainActivity : ComponentActivity() {
     private fun buildResearchTab(engine: CampaignEngine): View {
         val state = engine.state
         val (scroll, content) = scrollContainer()
+        val factionTechs = ResearchCatalog.forFaction(state.faction)
         content.addView(label(
-            "BUREAU SCIENTIFIQUE  ·  ${state.researched.size}/10 technologies acquises  ·  la science provient des missions et du Laboratoire",
+            "${state.faction.researchLabel.uppercase()}  ·  ${state.researched.size}/${factionTechs.size} technologies acquises  ·  la science provient des missions et du Laboratoire",
             10f, Palette.MUTED, bold = true, letterSpacing = 0.05f
         ).apply { setPadding(dp(2f), 0, 0, dp(6f)) })
-        val techs = ResearchCatalog.all
+        val techs = factionTechs
         for (pair in techs.chunked(2)) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             for (index in pair.indices) {
@@ -762,7 +831,7 @@ class MainActivity : ComponentActivity() {
         val (scroll, content) = scrollContainer()
         val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         content.addView(topRow)
-        topRow.addView(label("EFFECTIF ${state.roster.size}/${engine.maxRoster()}  ·  ÉQUIPEMENT MK ${UnitCatalog.romain(engine.equipmentTier())}", 11.5f, Palette.CYAN, bold = true, mono = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        topRow.addView(label("EFFECTIF ${state.roster.size}/${engine.maxRoster()}  ·  ${state.faction.label.uppercase()}  ·  ÉQUIPEMENT MK ${UnitCatalog.romain(engine.equipmentTier())}", 11.5f, Palette.CYAN, bold = true, mono = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         topRow.addView(label("Les 4 meilleurs éléments sont déployés.", 10.5f, Palette.MUTED))
         content.addView(vSpace(6))
 
@@ -770,7 +839,7 @@ class MainActivity : ComponentActivity() {
         content.addView(rosterRow)
         rosterRow.addView(label("RECRUTEMENT  ·  ${UnitCatalog.RECRUIT_COST_CREDITS} CR + ${UnitCatalog.RECRUIT_COST_ALLOYS} AL", 10.5f, Palette.AMBER, bold = true, mono = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val recruitButtons = mutableListOf<HudButton>()
-        for (cls in listOf(UnitClass.ASSAULT, UnitClass.MARKSMAN, UnitClass.TECHNICIAN, UnitClass.SCOUT)) {
+        for (cls in UnitCatalog.classesFor(state.faction)) {
             if (recruitButtons.isNotEmpty()) rosterRow.addView(hSpace(4))
             val btn = chip(cls.label.uppercase(), false) {
                 runCampaignAction(BaseTab.SQUAD) { engine.recruit(cls) }
@@ -815,12 +884,7 @@ class MainActivity : ComponentActivity() {
         val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         card.addView(titleRow)
         titleRow.addView(heading(unit.name.uppercase(), 15f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val color = when (unit.cls) {
-            UnitClass.ASSAULT -> Color.rgb(255, 146, 86)
-            UnitClass.MARKSMAN -> Palette.CYAN
-            UnitClass.TECHNICIAN -> Palette.GREEN
-            UnitClass.SCOUT -> Palette.VIOLET
-        }
+        val color = classAccent(unit.cls)
         titleRow.addView(label("NIV. ${unit.level}", 11f, color, bold = true, mono = true))
         card.addView(label("${unit.cls.label}  ·  ${unit.kills} élimination(s)", 11f, color, bold = true))
         val nextXp = UnitCatalog.xpForLevel(unit.level + 1)
@@ -874,14 +938,15 @@ class MainActivity : ComponentActivity() {
         li.addView(label(def.briefing, 13f, Palette.TEXT).apply { setLineSpacing(dp(2f).toFloat(), 1.1f) })
         li.addView(vSpace(9))
         li.addView(label(
-            "OBJECTIF   ${objectiveDescription(def.objective, MissionGenerator.generate(request).surviveRounds).uppercase()}\n" +
+            "CAMPAGNE   ${engine.state.faction.label}\n" +
+                "OBJECTIF   ${objectiveDescription(def.objective, MissionGenerator.generate(request).surviveRounds).uppercase()}\n" +
                 "THÉÂTRE   ${def.biome.label}\n" +
                 "ADVERSAIRE   ${def.faction.label}  ·  ${request.enemyCount} hostiles estimés\n" +
                 "MENACE   ${def.threatLabel}",
             11f, Palette.MUTED, mono = true
         ).apply { setLineSpacing(dp(2f).toFloat(), 1.08f) })
         li.addView(vSpace(8))
-        li.addView(label(tacticalTip(def.objective), 11.5f, Palette.AMBER).apply { setLineSpacing(dp(1f).toFloat(), 1.04f) })
+        li.addView(label(tacticalTip(def.objective, engine.state.faction), 11.5f, Palette.AMBER).apply { setLineSpacing(dp(1f).toFloat(), 1.04f) })
 
         val right = panel(14f, Palette.PANEL_LIGHT, Palette.CYAN_DARK).apply {
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
@@ -922,11 +987,28 @@ class MainActivity : ComponentActivity() {
         setScreen(root)
     }
 
-    private fun tacticalTip(type: ObjectiveType): String = when (type) {
-        ObjectiveType.ELIMINATE -> "CONSEIL TACTIQUE — Un ennemi sans couvert tombe vite. Flanquez avec l'Éclaireur, ouvrez le feu avec le Tireur, gardez le Technicien hors de portée. Les barils rouges sont des armes à double tranchant."
-        ObjectiveType.SABOTAGE -> "CONSEIL TACTIQUE — Les relais sont destructibles de loin. Un tir raté peut user le couvert adverse ; les grenades détruisent relais et décor. Attention aux explosions en chaîne."
-        ObjectiveType.EXTRACTION -> "CONSEIL TACTIQUE — Piratez le terminal en vous plaçant adjacent, puis ramenez tous les survivants dans la zone d'évacuation. Se cacher dans un couloir peut sauver un blessé."
-        ObjectiveType.SURVIVE -> "CONSEIL TACTIQUE — Ne cherchez pas l'annihilation : tenez les couverts, utilisez l'Overwatch et le camouflage. Chaque tour survécu vous rapproche de l'extraction."
+    private fun tacticalTip(type: ObjectiveType, faction: Faction): String {
+        val scout = when (faction) {
+            Faction.HUMAN_ARCHIVE -> "l'Éclaireur"
+            Faction.VOID_SWARM -> "le Traqueur"
+            Faction.CINDER_LEGION -> "le Pillard"
+        }
+        val marksman = when (faction) {
+            Faction.HUMAN_ARCHIVE -> "le Tireur"
+            Faction.VOID_SWARM -> "le Cracheur"
+            Faction.CINDER_LEGION -> "la Longue-vue"
+        }
+        val technician = when (faction) {
+            Faction.HUMAN_ARCHIVE -> "le Technicien"
+            Faction.VOID_SWARM -> "le Tisseur"
+            Faction.CINDER_LEGION -> "le Sapeur"
+        }
+        return when (type) {
+            ObjectiveType.ELIMINATE -> "CONSEIL TACTIQUE — Un ennemi sans couvert tombe vite. Flanquez avec $scout, ouvrez le feu avec $marksman, gardez $technician hors de portée. Les barils rouges sont des armes à double tranchant."
+            ObjectiveType.SABOTAGE -> "CONSEIL TACTIQUE — Les relais sont destructibles de loin. Un tir raté peut user le couvert adverse ; les grenades détruisent relais et décor. Attention aux explosions en chaîne."
+            ObjectiveType.EXTRACTION -> "CONSEIL TACTIQUE — Piratez le terminal en vous plaçant adjacent, puis ramenez tous les survivants dans la zone d'évacuation. Se cacher dans un couloir peut sauver un blessé."
+            ObjectiveType.SURVIVE -> "CONSEIL TACTIQUE — Ne cherchez pas l'annihilation : tenez les couverts, utilisez l'Overwatch et le camouflage. Chaque tour survécu vous rapproche de l'extraction."
+        }
     }
 
     private fun launchCampaignBattle() {
@@ -996,9 +1078,17 @@ class MainActivity : ComponentActivity() {
         actions.addView(label("PROCHAINES ÉTAPES", 9.5f, Palette.CYAN, bold = true, letterSpacing = 0.1f))
         actions.addView(vSpace(5))
         if (victory) {
+            val victoryText = if (state.completed) {
+                when (state.faction) {
+                    Faction.HUMAN_ARCHIVE -> "L'Essaim est vaincu. Votre arche peut enfin éteindre l'alerte rouge."
+                    Faction.VOID_SWARM -> "Le Voile a triomphé. La Ruche peut enfin dévorer l'ère du silence."
+                    Faction.CINDER_LEGION -> "Le dernier contrat est honoré. La Légion peut enfin brûler ses registres."
+                }
+            } else {
+                "Les ressources sont créditées. Rendez-vous au QG pour développer la base, chercher une technologie ou recruter."
+            }
             actions.addView(label(
-                if (state.completed) "L'Essaim est vaincu. Votre arche peut enfin éteindre l'alerte rouge."
-                else "Les ressources sont créditées. Rendez-vous au QG pour développer la base, chercher une technologie ou recruter.",
+                victoryText,
                 11.5f, Palette.TEXT
             ).apply { setLineSpacing(dp(1f).toFloat(), 1.04f) })
             actions.addView(vSpace(10))
@@ -1073,9 +1163,11 @@ class MainActivity : ComponentActivity() {
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             for (i in values.indices) {
                 val c = chip(values[i], i == selectedIndex) { onSelect(i) }.apply {
-                    textSize = 10.5f
+                    // 9.5 sp + marges réduites : « Élimination » tient sur une ligne dans une colonne de 4 chips.
+                    textSize = 9.5f
                     minimumHeight = dp(30f)
-                    setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+                    setPadding(dp(3f), dp(4f), dp(3f), dp(4f))
+                    breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
                 }
                 r.addView(c, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(3f) })
             }
@@ -1084,7 +1176,7 @@ class MainActivity : ComponentActivity() {
 
         group(colA, "OBJECTIF", ObjectiveType.values().map { it.label }, cfg.objective.ordinal) { cfg.objective = ObjectiveType.values()[it]; rerender() }
         group(colA, "BIOME", Biome.values().map { it.label }, cfg.biome.ordinal) { cfg.biome = Biome.values()[it]; rerender() }
-        group(colA, "FACTION ENNEMIE", Faction.values().map { it.label }, cfg.faction.ordinal) { cfg.faction = Faction.values()[it]; rerender() }
+        group(colA, "FACTION ENNEMIE", Faction.values().map { it.shortLabel }, cfg.faction.ordinal) { cfg.faction = Faction.values()[it]; rerender() }
         group(colA, "DENSITÉ ENNEMIE", EnemyDensity.values().map { it.label }, cfg.density.ordinal) { cfg.density = EnemyDensity.values()[it]; rerender() }
 
         group(colB, "DIFFICULTÉ", Difficulty.values().map { it.label }, cfg.difficulty.ordinal) { cfg.difficulty = Difficulty.values()[it]; rerender() }

@@ -134,8 +134,9 @@ class MissionGeneratorTest {
             assertTrue(p in reachable)
             assertFalse("ennemi pas sur un objectif", mission.objectives.any { it.pos == p })
             assertFalse("ennemi pas dans la zone d'extraction", p in mission.extractionZone)
-            assertEquals("hidden uniquement pour SPECTER", enemy.archetype == EnemyArchetype.SPECTER, enemy.hidden)
-            if (enemy.archetype == EnemyArchetype.COLOSSUS) assertFalse(enemy.elite)
+            val expectedHidden = enemy.archetype == EnemyArchetype.SPECTER || enemy.archetype == EnemyArchetype.HUMAN_SPEC_OPS
+            assertEquals("hidden uniquement pour SPECTER ou HUMAN_SPEC_OPS", expectedHidden, enemy.hidden)
+            if (enemy.archetype == EnemyArchetype.COLOSSUS || enemy.archetype == EnemyArchetype.HUMAN_COMMANDER) assertFalse(enemy.elite)
         }
         val elites = mission.enemySpawns.count { it.elite }
         assertTrue("élites <= 25%", elites <= mission.enemySpawns.size / 4)
@@ -407,6 +408,39 @@ class MissionGeneratorTest {
         assertTrue("vétéran élites ~15% ($vetElites/$count)", vetElites in (count * 8 / 100)..(count * 22 / 100))
         assertTrue("cauchemar élites ~30% ($nightElites/$count)", nightElites in (count * 18 / 100)..(count * 28 / 100))
         assertTrue(nightElites > vetElites)
+    }
+
+    @Test
+    fun humanFactionCompositionUsesHumanArchetypesAndCommander() {
+        val humanTypes = setOf(
+            EnemyArchetype.HUMAN_TROOPER,
+            EnemyArchetype.HUMAN_HEAVY,
+            EnemyArchetype.HUMAN_SNIPER,
+            EnemyArchetype.HUMAN_SPEC_OPS
+        )
+        for (seed in 1L..30L) {
+            val m = MissionGenerator.generate(request(seed = seed, faction = Faction.HUMAN_ARCHIVE, enemyCount = 6, mapSize = MapSize.MEDIUM))
+            assertEquals(6, m.enemySpawns.size)
+            val types = m.enemySpawns.map { it.archetype }
+            assertTrue(types.all { it in humanTypes })
+            assertTrue("au moins 2 types humains", types.distinct().size >= 2)
+            assertFalse(types.contains(EnemyArchetype.HUMAN_COMMANDER))
+            assertTrue(m.enemySpawns.all { it.archetype != EnemyArchetype.HUMAN_SPEC_OPS || it.hidden })
+            assertTrue(m.briefing.contains(Faction.HUMAN_ARCHIVE.label))
+        }
+
+        val h7 = MissionGenerator.generate(request(seed = 16L, faction = Faction.HUMAN_ARCHIVE, enemyCount = 7, mapSize = MapSize.LARGE))
+        assertEquals(1, h7.enemySpawns.count { it.archetype == EnemyArchetype.HUMAN_COMMANDER })
+        assertFalse(h7.enemySpawns.first { it.archetype == EnemyArchetype.HUMAN_COMMANDER }.elite)
+        val hHigh = MissionGenerator.generate(request(seed = 13L, faction = Faction.HUMAN_ARCHIVE, enemyCount = 3, density = EnemyDensity.HIGH))
+        assertEquals(1, hHigh.enemySpawns.count { it.archetype == EnemyArchetype.HUMAN_COMMANDER })
+        val hCamp = MissionGenerator.generate(request(seed = 14L, faction = Faction.HUMAN_ARCHIVE, enemyCount = 3, campaignMission = 5))
+        assertEquals(1, hCamp.enemySpawns.count { it.archetype == EnemyArchetype.HUMAN_COMMANDER })
+        val hNo = MissionGenerator.generate(request(seed = 15L, faction = Faction.HUMAN_ARCHIVE, enemyCount = 6, campaignMission = 4, density = EnemyDensity.NORMAL))
+        assertEquals(0, hNo.enemySpawns.count { it.archetype == EnemyArchetype.HUMAN_COMMANDER })
+        // Un seul commandant, même sur de gros effectifs.
+        val hMax = MissionGenerator.generate(request(seed = 99L, faction = Faction.HUMAN_ARCHIVE, enemyCount = 14, mapSize = MapSize.LARGE))
+        assertEquals(1, hMax.enemySpawns.count { it.archetype == EnemyArchetype.HUMAN_COMMANDER })
     }
 
     // --------------------------------------------------------------------------- Objectifs

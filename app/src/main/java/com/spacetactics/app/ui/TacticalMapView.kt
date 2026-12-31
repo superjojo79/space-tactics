@@ -635,31 +635,11 @@ class TacticalMapView(context: Context) : View(context) {
     }
 
     private fun accentFor(unit: GameUnit): Int {
-        if (unit.team == Team.ENEMY) {
-            return when (unit.archetype) {
-                com.spacetactics.core.model.EnemyArchetype.SPECTER -> Palette.VIOLET
-                com.spacetactics.core.model.EnemyArchetype.COLOSSUS -> Palette.AMBER
-                com.spacetactics.core.model.EnemyArchetype.LEGION_SNIPER -> Palette.AMBER
-                com.spacetactics.core.model.EnemyArchetype.LEGION_HEAVY -> Color.rgb(255, 135, 84)
-                else -> Palette.RED
-            }
-        }
-        return when (unit.cls) {
-            UnitClass.ASSAULT -> Color.rgb(255, 146, 86)
-            UnitClass.MARKSMAN -> Palette.CYAN
-            UnitClass.TECHNICIAN -> Palette.GREEN
-            UnitClass.SCOUT -> Palette.VIOLET
-            null -> Palette.TEXT
-        }
+        if (unit.team == Team.ENEMY) return enemyAccent(unit.archetype)
+        return classAccent(unit.cls)
     }
 
-    private fun classColor(cls: UnitClass?): Int = when (cls) {
-        UnitClass.ASSAULT -> Color.rgb(255, 146, 86)
-        UnitClass.MARKSMAN -> Palette.CYAN
-        UnitClass.TECHNICIAN -> Palette.GREEN
-        UnitClass.SCOUT -> Palette.VIOLET
-        null -> Palette.TEXT
-    }
+    private fun classColor(cls: UnitClass?): Int = classAccent(cls)
 
     private fun drawClassGlyph(canvas: Canvas, unit: GameUnit, cx: Float, cy: Float, r: Float, accent: Int, alpha: Int) {
         stroke.color = withAlpha(accent, alpha)
@@ -667,7 +647,7 @@ class TacticalMapView(context: Context) : View(context) {
         stroke.strokeWidth = max(1.8f, density * 1.4f)
         val g = r * 0.46f
         when (unit.cls) {
-            UnitClass.ASSAULT -> {
+            UnitClass.ASSAULT, UnitClass.VOID_RAVAGER, UnitClass.CINDER_BREACHER -> {
                 path.reset()
                 path.moveTo(cx, cy - g)
                 path.lineTo(cx + g * 0.9f, cy + g * 0.8f)
@@ -676,7 +656,7 @@ class TacticalMapView(context: Context) : View(context) {
                 path.close()
                 canvas.drawPath(path, fill)
             }
-            UnitClass.MARKSMAN -> {
+            UnitClass.MARKSMAN, UnitClass.VOID_SPITTER, UnitClass.CINDER_SHARPSHOOTER -> {
                 stroke.strokeWidth = max(1.7f, density * 1.3f)
                 canvas.drawCircle(cx, cy, g * 0.78f, stroke)
                 canvas.drawLine(cx - g, cy, cx - g * 0.3f, cy, stroke)
@@ -685,7 +665,7 @@ class TacticalMapView(context: Context) : View(context) {
                 canvas.drawLine(cx, cy + g * 0.3f, cx, cy + g, stroke)
                 canvas.drawCircle(cx, cy, g * 0.16f, fill)
             }
-            UnitClass.TECHNICIAN -> {
+            UnitClass.TECHNICIAN, UnitClass.VOID_WEAVER, UnitClass.CINDER_SAPPER -> {
                 rect.set(cx - g * 0.75f, cy - g * 0.75f, cx + g * 0.75f, cy + g * 0.75f)
                 canvas.drawRoundRect(rect, g * 0.2f, g * 0.2f, stroke)
                 val t = max(1.8f, density * 1.4f)
@@ -697,7 +677,7 @@ class TacticalMapView(context: Context) : View(context) {
                 stroke.strokeWidth = t
                 canvas.drawLine(cx + g * 0.4f, cy + g * 0.4f, cx + g * 0.95f, cy + g * 0.95f, stroke)
             }
-            UnitClass.SCOUT -> {
+            UnitClass.SCOUT, UnitClass.VOID_STALKER, UnitClass.CINDER_RAIDER -> {
                 path.reset()
                 path.moveTo(cx - g, cy)
                 path.lineTo(cx, cy - g * 0.75f)

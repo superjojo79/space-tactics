@@ -86,6 +86,54 @@ class CampaignIntegrationTest {
     }
 
     @Test
+    fun `les campagnes du Voile et de la Legion Cendree se jouent de bout en bout`() {
+        for (faction in listOf(Faction.VOID_SWARM, Faction.CINDER_LEGION)) {
+            val campaign = CampaignEngine()
+            campaign.newCampaign(2027L, Difficulty.VETERAN, faction)
+            assertEquals(faction, campaign.state.faction)
+            var promotions = 0
+
+            for (index in 0 until CampaignContent.MISSION_COUNT) {
+                assertEquals(index, campaign.state.missionIndex)
+                val def = campaign.currentMission()!!
+                assertEquals(CampaignContent.missionsFor(faction)[index], def)
+                val request = campaign.missionRequest()!!
+                assertEquals(def.faction, request.faction)
+                assertNotEquals(faction, request.faction)
+                val mission = MissionGenerator.generate(request)
+                val squad = campaign.buildSquad()
+                assertTrue("Escouade vide pour ${def.title}", squad.isNotEmpty())
+                assertTrue(squad.all { it.cls in UnitCatalog.classesFor(faction) })
+                assertEquals(def.baseEnemyCount, mission.enemySpawns.size)
+
+                val battle = BattleEngine.create(mission, squad, campaign.doctrine())
+                assertEquals(Phase.PLAYER, battle.state.phase)
+                repeat(2) {
+                    if (battle.state.phase == Phase.PLAYER) {
+                        battle.endPlayerTurn()
+                        battle.resolveEnemyTurn()
+                    }
+                }
+                val reports = battle.reports()
+                assertTrue(reports.isNotEmpty())
+                val victory = reports.mapIndexed { i, r -> if (i == 0) r.copy(kills = 2) else r }
+                val xpBefore = campaign.state.roster.associate { it.id to it.xp }
+                val result = campaign.completeMission(victory)
+                assertTrue("${faction} mission $index : ${result.message}", result.success)
+                if (campaign.state.roster.any { (xpBefore[it.id] ?: 0) < it.xp }) promotions++
+            }
+
+            assertTrue(campaign.state.completed)
+            assertEquals(8, campaign.state.missionIndex)
+            assertEquals(faction, campaign.state.faction)
+            assertTrue(campaign.state.lastReport.contains(CampaignContent.endingReportSummary(faction)))
+            assertTrue("promotions $faction", promotions > 0)
+            assertTrue(campaign.state.resources.credits > 0)
+            assertTrue(campaign.state.roster.all { it.cls in UnitCatalog.classesFor(faction) })
+        }
+    }
+
+    @Test
     fun `une defaite suivie d une reprise conserve le roster et fait varier le terrain`() {
         val campaign = CampaignEngine()
         campaign.newCampaign(77L, Difficulty.VETERAN)

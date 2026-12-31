@@ -34,8 +34,58 @@ object UnitCatalog {
         UnitClass.SCOUT to ClassBase(
             11, 0, 70, 7,
             Weapon("Revolver à rails", 3, 5, 9, 6, 15), AbilityType.MARK_TARGET
+        ),
+        UnitClass.VOID_RAVAGER to ClassBase(
+            14, 0, 67, 7,
+            Weapon("Crocs vecteurs", 4, 7, 4, 12, 18), AbilityType.FRAG_GRENADE
+        ),
+        UnitClass.VOID_SPITTER to ClassBase(
+            11, 0, 75, 5,
+            Weapon("Cracheur d'acide", 4, 7, 10, 5, 20), AbilityType.STEADY_AIM
+        ),
+        UnitClass.VOID_WEAVER to ClassBase(
+            11, 1, 67, 5,
+            Weapon("Fil bioluminescent", 3, 5, 8, 4, 8), AbilityType.NANO_REPAIR
+        ),
+        UnitClass.VOID_STALKER to ClassBase(
+            10, 0, 70, 8,
+            Weapon("Dards du Voile", 3, 5, 9, 6, 15), AbilityType.MARK_TARGET
+        ),
+        UnitClass.CINDER_BREACHER to ClassBase(
+            16, 2, 65, 4,
+            Weapon("Marteau thermique", 4, 7, 5, 10, 12), AbilityType.FRAG_GRENADE
+        ),
+        UnitClass.CINDER_SHARPSHOOTER to ClassBase(
+            12, 0, 75, 5,
+            Weapon("Fusil de précision cendré", 4, 7, 12, 4, 25), AbilityType.STEADY_AIM
+        ),
+        UnitClass.CINDER_SAPPER to ClassBase(
+            12, 1, 66, 5,
+            Weapon("Découpeur plasma", 3, 5, 7, 2, 5), AbilityType.NANO_REPAIR
+        ),
+        UnitClass.CINDER_RAIDER to ClassBase(
+            11, 0, 70, 6,
+            Weapon("Carabine de pillage", 3, 6, 8, 5, 15), AbilityType.MARK_TARGET
         )
     )
+
+    private val doubleChargeClasses = setOf(
+        UnitClass.ASSAULT, UnitClass.TECHNICIAN,
+        UnitClass.VOID_RAVAGER, UnitClass.VOID_WEAVER,
+        UnitClass.CINDER_BREACHER, UnitClass.CINDER_SAPPER
+    )
+
+    fun classesFor(faction: Faction): List<UnitClass> = when (faction) {
+        Faction.HUMAN_ARCHIVE -> listOf(
+            UnitClass.ASSAULT, UnitClass.MARKSMAN, UnitClass.TECHNICIAN, UnitClass.SCOUT
+        )
+        Faction.VOID_SWARM -> listOf(
+            UnitClass.VOID_RAVAGER, UnitClass.VOID_SPITTER, UnitClass.VOID_WEAVER, UnitClass.VOID_STALKER
+        )
+        Faction.CINDER_LEGION -> listOf(
+            UnitClass.CINDER_BREACHER, UnitClass.CINDER_SHARPSHOOTER, UnitClass.CINDER_SAPPER, UnitClass.CINDER_RAIDER
+        )
+    }
 
     private val enemyBases = mapOf(
         EnemyArchetype.LARVA to EnemyBase(
@@ -69,6 +119,26 @@ object UnitCatalog {
         EnemyArchetype.COLOSSUS to EnemyBase(
             "Colosse du Voile", 26, 2, 68, 3,
             Weapon("Faisceau de ruine", 6, 9, 9, 0, 10), AbilityType.FRAG_GRENADE, 1
+        ),
+        EnemyArchetype.HUMAN_TROOPER to EnemyBase(
+            "Soldat de l'Arche", 10, 1, 65, 5,
+            Weapon("Fusil d'assaut A-4", 3, 6, 8, 0, 10)
+        ),
+        EnemyArchetype.HUMAN_HEAVY to EnemyBase(
+            "Bouclier de l'Arche", 15, 2, 60, 3,
+            Weapon("Lance-flammes lourd", 5, 7, 6, -5, 5)
+        ),
+        EnemyArchetype.HUMAN_SNIPER to EnemyBase(
+            "Œil de l'Arche", 8, 0, 72, 4,
+            Weapon("Railgun de précision", 5, 8, 13, 0, 25)
+        ),
+        EnemyArchetype.HUMAN_SPEC_OPS to EnemyBase(
+            "Ombre de l'Arche", 7, 0, 68, 8,
+            Weapon("Lames furtives", 4, 6, 1, 15, 20)
+        ),
+        EnemyArchetype.HUMAN_COMMANDER to EnemyBase(
+            "Goliath de l'Arche", 25, 2, 68, 3,
+            Weapon("Canon à impulsion", 6, 9, 9, 0, 10), AbilityType.FRAG_GRENADE, 1
         )
     )
 
@@ -112,7 +182,7 @@ object UnitCatalog {
             maxDamage = base.weapon.maxDamage + bonuses.rangedDamage
         )
         val hp = base.hp + (level - 1) * 2 + bonuses.maxHp
-        val charges = if ((cls == UnitClass.ASSAULT || cls == UnitClass.TECHNICIAN) && level >= 4) 2 else 1
+        val charges = if (cls in doubleChargeClasses && level >= 4) 2 else 1
         return Unit(
             id = id,
             name = name,
@@ -143,11 +213,12 @@ object UnitCatalog {
         hidden: Boolean = false
     ): Unit {
         val base = enemyBases.getValue(archetype)
-        val eliteActive = elite && archetype != EnemyArchetype.COLOSSUS
+        val boss = archetype == EnemyArchetype.COLOSSUS || archetype == EnemyArchetype.HUMAN_COMMANDER
+        val eliteActive = elite && !boss
         var hp = max(1, base.hp + difficulty.enemyHpBonus)
         if (eliteActive) hp = hp + max(2, hp / 4)
         val name = when {
-            archetype == EnemyArchetype.COLOSSUS -> base.name
+            boss -> base.name
             eliteActive -> "Alpha ${base.name}"
             else -> base.name
         }
@@ -167,7 +238,7 @@ object UnitCatalog {
             abilityCharges = base.abilityCharges,
             abilityMaxCharges = base.abilityCharges,
             ap = 0,
-            elite = eliteActive || archetype == EnemyArchetype.COLOSSUS,
+            elite = eliteActive || boss,
             hidden = hidden,
             acted = true
         )

@@ -18,6 +18,8 @@ import android.widget.LinearLayout
 import android.widget.Space
 import android.widget.TextView
 import com.spacetactics.core.model.DeterministicRng
+import com.spacetactics.core.model.EnemyArchetype
+import com.spacetactics.core.model.UnitClass
 import kotlin.math.max
 
 object Palette {
@@ -36,6 +38,30 @@ object Palette {
     val MUTED = Color.rgb(130, 153, 173)
     val DIM = Color.rgb(83, 104, 124)
     val BORDER = Color.rgb(36, 58, 78)
+}
+
+fun classAccent(cls: UnitClass?): Int = when (cls) {
+    UnitClass.ASSAULT -> Color.rgb(255, 146, 86)
+    UnitClass.MARKSMAN -> Palette.CYAN
+    UnitClass.TECHNICIAN -> Palette.GREEN
+    UnitClass.SCOUT -> Palette.VIOLET
+    UnitClass.VOID_RAVAGER -> Color.rgb(235, 105, 170)
+    UnitClass.VOID_SPITTER -> Color.rgb(110, 220, 190)
+    UnitClass.VOID_WEAVER -> Color.rgb(165, 145, 255)
+    UnitClass.VOID_STALKER -> Color.rgb(205, 125, 255)
+    UnitClass.CINDER_BREACHER -> Color.rgb(255, 150, 70)
+    UnitClass.CINDER_SHARPSHOOTER -> Color.rgb(255, 200, 90)
+    UnitClass.CINDER_SAPPER -> Color.rgb(200, 175, 120)
+    UnitClass.CINDER_RAIDER -> Color.rgb(255, 110, 110)
+    null -> Palette.TEXT
+}
+
+fun enemyAccent(archetype: EnemyArchetype?): Int = when (archetype) {
+    EnemyArchetype.SPECTER, EnemyArchetype.HUMAN_SPEC_OPS -> Palette.VIOLET
+    EnemyArchetype.COLOSSUS, EnemyArchetype.HUMAN_COMMANDER,
+    EnemyArchetype.LEGION_SNIPER, EnemyArchetype.HUMAN_SNIPER -> Palette.AMBER
+    EnemyArchetype.LEGION_HEAVY, EnemyArchetype.HUMAN_HEAVY -> Color.rgb(255, 135, 84)
+    else -> Palette.RED
 }
 
 fun Context.dp(value: Float): Int =

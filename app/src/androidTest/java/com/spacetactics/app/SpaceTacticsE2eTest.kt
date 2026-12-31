@@ -138,6 +138,104 @@ class SpaceTacticsE2eTest {
     }
 
     @Test
+    fun voidSwarmCampaignOwnResearchSquadAndPersistedFaction() {
+        factionCampaignJourney(
+            factionTag = "faction_VOID_SWARM",
+            techId = "void_chitin",
+            recruitClass = "VOID_RAVAGER",
+            factionKey = "VOID_SWARM"
+        )
+    }
+
+    @Test
+    fun cinderLegionCampaignOwnResearchSquadAndPersistedFaction() {
+        factionCampaignJourney(
+            factionTag = "faction_CINDER_LEGION",
+            techId = "cinder_plates",
+            recruitClass = "CINDER_BREACHER",
+            factionKey = "CINDER_LEGION"
+        )
+    }
+
+    private fun factionCampaignJourney(factionTag: String, techId: String, recruitClass: String, factionKey: String) {
+        launch()
+        waitForTag("main_menu")
+        clickTag("btn_new_campaign")
+        waitForTag("btn_start_campaign")
+        clickTag(factionTag)
+        clickTag("btn_start_campaign")
+        waitForTag("tab_operations")
+        waitForTag("btn_deploy")
+
+        clickTag("tab_research")
+        waitForTag("btn_research_$techId")
+        // Une campagne non humaine n'affiche que son propre arbre : ballistics reste absent.
+        if (isTagVisible("btn_research_ballistics")) {
+            fail("Une technologie humaine est proposée dans la campagne $factionKey.")
+        }
+        // L'Essaim démarre avec assez de science pour sa technologie racine ; la Légion non
+        // (science limitée assumée), donc on ne clique que lorsque la recherche est finançable.
+        val researchAffordable = isTagEnabled("btn_research_$techId")
+        if (researchAffordable) {
+            clickTag("btn_research_$techId")
+            waitForSaved("techId", techId)
+        }
+        waitForSaved("factionKey", factionKey)
+
+        clickTag("tab_squad")
+        waitForTag("btn_recruit_$recruitClass")
+        if (isTagVisible("btn_recruit_ASSAULT")) {
+            fail("Une classe humaine est proposée dans l'escouade de la campagne $factionKey.")
+        }
+        val raw = savedCampaign()
+        if (raw == null) {
+            fail("Sauvegarde absente après création de campagne.")
+            return
+        }
+        if (!raw.contains("\"version\":2")) fail("La sauvegarde n'est pas au format version 2.")
+        if (!raw.contains("\"faction\":\"$factionKey\"")) fail("La faction $factionKey n'est pas persistée.")
+        if (researchAffordable && !raw.contains(techId)) fail("La technologie $techId n'est pas persistée.")
+
+        // Persistance : une nouvelle instance retrouve la campagne de cette faction.
+        scenario?.close()
+        scenario = null
+        launch()
+        waitForTag("btn_continue", enabled = true)
+    }
+
+    private fun isTagVisible(tag: String): Boolean {
+        var visible = false
+        scenario?.onActivity { activity ->
+            val view = findByTag(activity.window.decorView, tag)
+            visible = view != null && view.isShown
+        }
+        return visible
+    }
+
+    private fun isTagEnabled(tag: String): Boolean {
+        var enabled = false
+        scenario?.onActivity { activity ->
+            val view = findByTag(activity.window.decorView, tag)
+            enabled = view != null && view.isShown && view.isEnabled
+        }
+        return enabled
+    }
+
+    private fun savedCampaign(): String? =
+        instrumentation.targetContext.getSharedPreferences(SAVE_PREFS, Context.MODE_PRIVATE)
+            .getString("campaign", null)
+
+    private fun waitForSaved(label: String, expected: String, timeoutMs: Long = 10_000) {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            val raw = savedCampaign()
+            if (raw != null && raw.contains(expected)) return
+            Thread.sleep(120)
+        }
+        fail("La sauvegarde ne contient pas $label=$expected après $timeoutMs ms")
+    }
+
+    @Test
     fun skirmishLaunchAndAbandonBackToSetup() {
         launch()
         waitForTag("main_menu")

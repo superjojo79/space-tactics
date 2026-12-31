@@ -1,11 +1,15 @@
 package com.spacetactics.app.data
 
 import android.content.Context
+import com.spacetactics.core.campaign.CampaignContent
 import com.spacetactics.core.campaign.CampaignState
 import com.spacetactics.core.campaign.ModuleLevels
+import com.spacetactics.core.campaign.ResearchCatalog
 import com.spacetactics.core.campaign.Resources
 import com.spacetactics.core.campaign.RosterUnit
 import com.spacetactics.core.model.Difficulty
+import com.spacetactics.core.model.Faction
+import com.spacetactics.core.model.UnitCatalog
 import com.spacetactics.core.model.UnitClass
 import org.json.JSONArray
 import org.json.JSONObject
@@ -13,12 +17,14 @@ import kotlin.math.max
 
 /** Sérialisation JSON versionnée et défensive de la campagne. */
 object CampaignCodec {
-    const val VERSION = 1
+    const val VERSION = 2
+    private const val LEGACY_VERSION = 1
 
     fun encode(state: CampaignState): String {
         val root = JSONObject()
         root.put("version", VERSION)
         root.put("runSeed", state.runSeed.toString())
+        root.put("faction", state.faction.name)
         root.put("difficulty", state.difficulty.name)
         root.put("missionIndex", state.missionIndex)
         root.put("credits", state.resources.credits)
@@ -53,7 +59,13 @@ object CampaignCodec {
         if (raw.isNullOrBlank()) return null
         return runCatching {
             val root = JSONObject(raw)
-            if (root.optInt("version", -1) != VERSION) return null
+            val version = root.optInt("version", -1)
+            if (version != LEGACY_VERSION && version != VERSION) return null
+            val faction = if (version == LEGACY_VERSION) {
+                Faction.HUMAN_ARCHIVE
+            } else {
+                Faction.valueOf(root.getString("faction"))
+            }
             val difficulty = Difficulty.valueOf(root.getString("difficulty"))
             val modules = ModuleLevels(
                 command = root.getInt("command").coerceIn(1, 3),
@@ -69,15 +81,22 @@ object CampaignCodec {
             )
             val researched = mutableSetOf<String>()
             val techArray = root.optJSONArray("researched") ?: JSONArray()
-            for (i in 0 until techArray.length()) researched += techArray.getString(i)
+            for (i in 0 until techArray.length()) {
+                val id = techArray.optString(i, "")
+                val def = ResearchCatalog.byId(id)
+                if (def != null && def.faction == faction) researched += id
+            }
             val rosterArray = root.getJSONArray("roster")
             val roster = ArrayList<RosterUnit>()
+            val allowedClasses = UnitCatalog.classesFor(faction)
             for (i in 0 until rosterArray.length()) {
                 val item = rosterArray.getJSONObject(i)
+                val cls = UnitClass.valueOf(item.getString("cls"))
+                if (cls !in allowedClasses) return null
                 roster += RosterUnit(
                     id = item.getString("id").toLong(),
                     name = item.getString("name"),
-                    cls = UnitClass.valueOf(item.getString("cls")),
+                    cls = cls,
                     level = max(1, item.optInt("level", 1)),
                     xp = max(0, item.optInt("xp", 0)),
                     kills = max(0, item.optInt("kills", 0))
@@ -87,7 +106,7 @@ object CampaignCodec {
             CampaignState(
                 runSeed = root.getString("runSeed").toLong(),
                 difficulty = difficulty,
-                missionIndex = root.getInt("missionIndex").coerceIn(0, 8),
+                missionIndex = root.getInt("missionIndex").coerceIn(0, CampaignContent.MISSION_COUNT),
                 resources = resources,
                 modules = modules,
                 researched = researched,
@@ -95,7 +114,8 @@ object CampaignCodec {
                 nextRosterId = maxOf(roster.maxOf { it.id } + 1L, root.getString("nextRosterId").toLong()),
                 completed = root.optBoolean("completed", false),
                 failedAttempts = max(0, root.optInt("failedAttempts", 0)),
-                lastReport = root.optString("lastReport", "")
+                lastReport = root.optString("lastReport", ""),
+                faction = faction
             )
         }.getOrNull()
     }

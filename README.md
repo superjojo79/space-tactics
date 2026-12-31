@@ -1,8 +1,10 @@
 # Space Tactics
 
-Jeu Android de tactique au tour par tour en paysage, dans l'esprit de XCOM : escouades humaines, couverture destructible, camouflage, IA ennemie opportuniste, campagne en 8 opérations, base évolutive, recherche scientifique et mode escarmouche entièrement paramétrable.
+Jeu Android de tactique au tour par tour en paysage, dans l'esprit de XCOM : couverture destructible, camouflage, IA ennemie opportuniste, trois campagnes jouables par faction, base évolutive, recherche scientifique et mode escarmouche entièrement paramétrable.
 
-L'univers est sombre et cohérent : l'humanité tient quelques colonies au bord du gouffre, l'Arche orbitale est votre quartier général, et deux menaces se disputent les cendres du Voile — l'Essaim du Voile et la Légion Cendrée, une faction humaine renégate.
+L'univers est sombre et cohérent : l'humanité tient quelques colonies au bord du gouffre autour de l'Arche orbitale, l'Essaim du Voile pullule dans les ruches et la Légion Cendrée, faction humaine renégate, vend ses canons au plus offrant. Prenez la tête de l'Arche humaine, de l'Essaim du Voile ou de la Légion Cendrée : chaque faction a sa propre campagne de 8 opérations, ses 4 classes, son arbre de 10 technologies, sa doctrine et ses ressources de départ.
+
+Version 1.1.0 : 3 campagnes de 8 missions (24 opérations), 12 classes jouables, 30 technologies, 13 archétypes ennemis répartis sur 3 factions et sauvegarde JSON v2 avec migration automatique des sauvegardes v1.
 
 Interface intégralement en français, jeu hors-ligne, sans publicité, sans traqueur et sans aucune permission Android.
 
@@ -25,39 +27,39 @@ Interface intégralement en français, jeu hors-ligne, sans publicité, sans tra
 
 ## Fonctionnalités
 
-### Campagne scénarisée
+### Trois campagnes par faction
 
-- 8 missions réparties en 3 chapitres, des stations orbitales aux ruines de la Ruche.
+- 3 campagnes jouables et indépendantes, sélectionnables à la création : Arche humaine, Essaim du Voile, Légion Cendrée.
+- 8 missions scénarisées par campagne, soit 24 opérations, réparties en 3 chapitres propres à chaque faction (des stations orbitales aux ruches, en passant par les colonies).
 - 4 types d'objectifs : élimination, sabotage de relais, extraction après piratage d'un terminal, survie en siège.
 - 3 biomes générés procéduralement : station orbitale, colonie, ruche xénobiotique.
 - 3 difficultés (Recrue, Vétéran, Cauchemar) qui modulent ressources de départ, nombre d'hostiles et puissance ennemie.
-- 2 factions adverses : Essaim du Voile (créatures et troupes du vide) et Légion Cendrée (mercenaires humains, lourds, snipers).
-- 8 archétypes ennemis dont un colosse unique par mission et des Spectres camouflés.
+- 3 factions adverses : Arche humaine (soldats, lourds, snipers, ombres et commandant), Essaim du Voile (créatures et troupes du vide) et Légion Cendrée (mercenaires, lourds, snipers). Une campagne n'oppose jamais une faction à elle-même.
+- 13 archétypes ennemis, dont un Colosse du Voile ou un Goliath de l'Arche (commandant) pouvant apparaître en unique par mission, et des unités furtives camouflées (Spectre, Ombre de l'Arche).
 - Rapport de mission détaillé par opérateur (survie, éliminations, XP, montée de niveau).
 - En cas de défaite, l'escouade est conservée et l'assaut suivant bénéficie d'un renseignement affiné (un hostile en moins, nouveau terrain).
-- Sauvegarde automatique après chaque bataille et chaque action de base.
+- Sauvegarde automatique après chaque bataille et chaque action de base ; fin de campagne et rapport de victoire propres à chaque faction.
 
 ### Base, ressources et développement
 
-- 4 ressources : crédits (CR), alliages (AL), xénon (XE), science (SC).
-- 4 modules de base améliorables sur 3 niveaux : Quartier général, Caserne, Atelier, Laboratoire.
+- 4 ressources : crédits (CR), alliages (AL), xénon (XE), science (SC). Leur répartition de départ et les récompenses de mission changent selon la faction.
+- 4 modules de base améliorables sur 3 niveaux : Quartier général, Caserne, Atelier, Laboratoire, avec un nom d'installation propre à chaque faction (Arche orbitale, Ruche-mère, Forge des Cendres, etc.).
   - Le QG plafonne le niveau des autres modules et augmente les récompenses de mission de 10 % par niveau au-delà du premier.
   - La Caserne augmente la capacité de l'escouade (4, 6 puis 8 opérateurs).
   - L'Atelier améliore les armes et protections de toute l'escouade (+1 dégât à distance et +1 armure par niveau au-delà du premier).
   - Le Laboratoire augmente la science gagnée de 25 % par niveau au-delà du premier.
-- 10 technologies aux effets concrets en bataille : dégâts, visée, armure, PV, mobilité, soin, grenades, bouclier adaptatif, ciblage distribué, récompenses.
-- Recrutement d'opérateurs dans les 4 classes historiques (Assaut, Tireur d'élite, Technicien, Éclaireur).
+- 3 arbres de 10 technologies (30 au total), un par faction, aux effets concrets en bataille : dégâts, visée, armure, PV, mobilité, soin, grenades, bouclier adaptatif, ciblage distribué, récompenses. Une campagne ne peut rechercher que les technologies de sa faction.
+- Recrutement d'opérateurs dans les 4 classes de sa faction (12 classes jouables au total), avec des noms et des fiches de stats propres à chaque faction.
 - Progression des opérateurs par XP : éliminations et victoires font monter les niveaux et les statistiques.
 
 ### Bataille tactique
 
 - Plateau en Canvas custom, lisible en paysage sur téléphone et tablette.
 - Couverture partielle (+20 défense) et totale (+35), postures accroupi (+20), camouflage, vue en alerte (Overwatch, −10 au tir).
-- 4 classes jouables avec capacité active :
-  - Assaut — grenade frag (rayon 2, dégâts de zone, détruit le décor et déclenche les barils).
-  - Tireur d'élite — Visée stable (+25 au prochain tir).
-  - Technicien — Nano-réparation sur allié à portée.
-  - Éclaireur — Marquage de cible (+20 au tir, bonus de doctrine).
+- 12 classes jouables, 4 par faction, chacune avec une capacité active :
+  - Arche humaine : Assaut (grenade frag), Tireur (Visée stable), Technicien (Nano-réparation), Éclaireur (Marquage).
+  - Essaim du Voile : Ravageur (grenade frag), Cracheur (Visée stable), Tisseur (Nano-réparation), Traqueur (Marquage).
+  - Légion Cendrée : Briseur (grenade frag), Longue-vue (Visée stable), Sapeur (Nano-réparation), Pillard (Marquage).
 - Interaction complète avec l'environnement : murs, couverts destructibles, caisses explosives à chaîne (rayon 2, profondeur limitée), débris, relais et terminaux.
 - Un tir manqué peut endommager le couvert destructible voisin de la cible : le terrain se dégrade réellement au fil de la bataille.
 - Ligne de vue et portée calculées finement ; les cibles camouflées ne sont ciblables qu'à 2 cases.
@@ -71,16 +73,18 @@ L'IA n'est pas un script de patrouille : chaque hostile planifie son tour à par
 - Évaluation des cibles : chances de toucher, dégâts attendus, bonus d'élimination, rôle de l'unité, PV, distance.
 - Choix du meilleur emplacement parmi les cases atteignables : couverture, exposition aux lignes de vue, proximité des barils, accès aux objectifs.
 - Déplacement en un ou deux tronçons sans dépasser la mobilité.
-- Comportements spécialisés : sabotage des relais, grenades du Colosse avec rayon réel, Spectre blessé qui se cache, Overwatch quand la couverture est suffisante, posture accroupie sous 35 % de PV.
+- Comportements spécialisés : sabotage des relais, grenade de zone du Colosse et du Goliath de l'Arche avec rayon réel, Spectre ou Ombre blessée qui se cache, Overwatch quand la couverture est suffisante, posture accroupie sous 35 % de PV.
+- Priorisation des rôles de soutien et de désignation, y compris les classes xeno et cendrées (Tisseur, Sapeur, Traqueur, Pillard).
 - Aucune triche : l'IA utilise les mêmes règles de portée, de couverture et de ligne de vue que le joueur.
 - Déterministe pour une graine donnée, ce qui rend les parties reproductibles et testables.
 
 ### Ergonomie
 
 - Mode paysage verrouillé, plein écran immersif, thème sombre spatial à fort contraste.
+- Écran de création de campagne compact : 3 cartes de faction (doctrine, atouts, base et laboratoire), 3 difficultés avec ressources de départ affichées, champ graine.
 - Cibles tactiles généreuses, textes lisibles, aucune dépendance à une résolution précise.
 - Aucune permission, aucun compte, aucune connexion réseau : le jeu fonctionne en avion.
-- Sauvegarde locale versionnée et validée défensivement à la lecture.
+- Sauvegarde locale versionnée (v2) avec migration automatique des sauvegardes v1 et validation défensive à la lecture.
 
 ## Règles de bataille
 
@@ -107,9 +111,15 @@ Les valeurs chiffrées sont centralisées dans `BattleEngine.kt`, `UnitCatalog.k
 
 ## Campagne, base et recherche
 
-### Les 8 opérations
+Lors de la création d'une campagne, choisissez une faction, une difficulté et éventuellement une graine. Chaque campagne possède son propre chapitre, ses missions, ses adversaires, ses classes, ses technologies et sa fin scénarisée. Chaque mission tire une graine dérivée de la graine de campagne, de l'index de mission et du nombre de tentatives : le terrain change après une défaite, tout en restant rejouable si la graine de campagne est conservée.
 
-| # | Mission | Objectif | Biome | Faction | Difficulté de base |
+![Création de campagne par faction](docs/screenshots/setup_factions.png)
+
+#### Arche humaine — « Protocole Arkhé »
+
+Polyvalence, blindage et logistique. L'Arche tient la ligne face à l'Essaim et à la Légion. C'est la campagne historique, avec un arbre technologique équilibré et un laboratoire tourné vers la science.
+
+| # | Mission | Objectif | Biome | Adversaire | Difficulté de base |
 |---|---|---|---|---|---|
 | 1 | Le signal fantôme | Élimination | Station | Essaim du Voile | Faible |
 | 2 | Cendres de K-17 | Sabotage | Colonie | Essaim du Voile | Modérée |
@@ -120,7 +130,49 @@ Les valeurs chiffrées sont centralisées dans `BattleEngine.kt`, `UnitCatalog.k
 | 7 | La gueule de la Ruche | Extraction | Ruche | Essaim du Voile | Critique |
 | 8 | L'aube noire | Élimination | Ruche | Essaim du Voile | Apocalyptique |
 
-Chaque mission a une graine dérivée de la graine de campagne, de l'index de mission et du nombre de tentatives : le terrain change après une défaite, tout en restant rejouable si la graine de campagne est conservée.
+Classes : Assaut, Tireur, Technicien, Éclaireur. Fin : l'aube noire est repoussée et le système est sauvé.
+
+#### Essaim du Voile — « Instinct de la Ruche »
+
+Voracité, mobilité et régénération. Le Voile pullule de xénon et de science, mais manque de crédits. Plus mobile et plus fragile que l'Arche, il mise sur les crocs, les spores et la symbiose adaptative.
+
+| # | Mission | Objectif | Biome | Adversaire | Difficulté de base |
+|---|---|---|---|---|---|
+| 1 | La première faim | Élimination | Ruche | Légion Cendrée | Faible |
+| 2 | Les moissonneurs | Sabotage | Colonie | Légion Cendrée | Modérée |
+| 3 | Le couvoir assiégé | Survie | Ruche | Arche humaine | Modérée |
+| 4 | Sang sur les étoiles | Extraction | Station | Arche humaine | Élevée |
+| 5 | Les briseurs de l'Arche | Élimination | Colonie | Arche humaine | Élevée |
+| 6 | La citadelle tombée | Sabotage | Station | Arche humaine | Très élevée |
+| 7 | La faucheuse cendrée | Extraction | Station | Légion Cendrée | Critique |
+| 8 | L'ère du silence | Élimination | Ruche | Légion Cendrée | Apocalyptique |
+
+Classes : Ravageur, Cracheur, Tisseur, Traqueur. Fin : le silence règne sur le système.
+
+#### Légion Cendrée — « Doctrine des Cendres »
+
+Blindage, feu nourri et contrats. La Légion roule sur les crédits et les alliages, mais la science se paie cher. Ses Briseurs et Longues-vues frappent fort et tiennent la ligne, tandis que ses Sapeurs et Pillards soutiennent l'avance.
+
+| # | Mission | Objectif | Biome | Adversaire | Difficulté de base |
+|---|---|---|---|---|---|
+| 1 | Contrat de nettoyage | Élimination | Colonie | Essaim du Voile | Faible |
+| 2 | Les puits de xénon | Sabotage | Colonie | Essaim du Voile | Modérée |
+| 3 | Convoi sous le feu | Extraction | Station | Essaim du Voile | Modérée |
+| 4 | Le contrat trahi | Survie | Station | Arche humaine | Élevée |
+| 5 | Les chiens de l'Arche | Élimination | Colonie | Arche humaine | Élevée |
+| 6 | Le quartier général tombe | Sabotage | Station | Arche humaine | Très élevée |
+| 7 | La ruche en feu | Extraction | Ruche | Essaim du Voile | Critique |
+| 8 | Le dernier contrat | Élimination | Ruche | Essaim du Voile | Apocalyptique |
+
+Classes : Briseur, Longue-vue, Sapeur, Pillard. Fin : le dernier contrat est signé.
+
+### Ressources de départ
+
+| Faction | Recrue (CR / AL / XE / SC) | Vétéran (CR / AL / XE / SC) | Cauchemar (CR / AL / XE / SC) |
+|---|---|---|---|
+| Arche humaine | 220 / 90 / 25 / 8 | 180 / 70 / 20 / 6 | 150 / 60 / 15 / 4 |
+| Essaim du Voile | 200 / 70 / 35 / 10 | 160 / 55 / 30 / 8 | 130 / 45 / 25 / 6 |
+| Légion Cendrée | 230 / 100 / 15 / 5 | 190 / 80 / 12 / 4 | 160 / 70 / 10 / 3 |
 
 ### Modules de base
 
@@ -132,6 +184,10 @@ Chaque mission a une graine dérivée de la graine de campagne, de l'index de mi
 | Laboratoire | 120 / 35 / 15 | 240 / 80 / 45 | +25 % de science gagnée par niveau au-delà du premier |
 
 ### Technologies
+
+Chaque faction dispose de son propre arbre de 10 technologies. Les prérequis et les effets suivent la même grammaire (trois racines, branches visée/soin/ciblage, armure/bouclier, mobilité/grenades et récompenses), mais les identifiants, les coûts et les noms sont propres à la faction. Une technologie étrangère est refusée par le moteur et jamais proposée dans l'interface.
+
+#### Arche humaine
 
 | Technologie | Effet | Prérequis |
 |---|---|---|
@@ -146,6 +202,42 @@ Chaque mission a une graine dérivée de la graine de campagne, de l'index de mi
 | Ciblage distribué | +15 visée en Overwatch, +8 au bonus de Marquage | Optiques prédictives |
 | Logistique orbitale | +15 % de récompenses | Balistique avancée |
 
+#### Essaim du Voile
+
+| Technologie | Effet | Prérequis |
+|---|---|---|
+| Chitine durcie | +1 armure | — |
+| Crocs acérés | +1 dégât à distance | — |
+| Yeux composés | +8 visée | Crocs acérés |
+| Instinct grégaire | +1 mobilité | — |
+| Régénération cellulaire | +3 au soin | Yeux composés |
+| Spores explosives | Rayon de grenade +1, dégâts +1 | Instinct grégaire |
+| Carapace réactive | +3 PV max, +1 armure | Chitine durcie |
+| Symbiose adaptative | Absorbe 2 dégâts du premier coup reçu par bataille | Chitine durcie |
+| Esprit de ruche | +15 visée en Overwatch, +8 au bonus de Marquage | Yeux composés |
+| Moisson du Voile | +15 % de récompenses | Crocs acérés |
+
+#### Légion Cendrée
+
+| Technologie | Effet | Prérequis |
+|---|---|---|
+| Plaques de blindage | +1 armure | — |
+| Munitions perforantes | +1 dégât à distance | — |
+| Viseurs de campagne | +8 visée | Munitions perforantes |
+| Exosquelette de siège | +1 mobilité | — |
+| Charges thermobariques | Rayon de grenade +1, dégâts +1 | Exosquelette de siège |
+| Retranchement lourd | +3 PV max, +1 armure | Plaques de blindage |
+| Égide cendrée | Absorbe 2 dégâts du premier coup reçu par bataille | Plaques de blindage |
+| Discipline de fer | +15 visée en Overwatch, +8 au bonus de Marquage | Viseurs de campagne |
+| Contrats de guerre | +15 % de récompenses | Munitions perforantes |
+| Ateliers de campagne | +3 au soin | Exosquelette de siège |
+
+Écrans de la campagne de l'Essaim du Voile :
+
+![Quartier général de l'Essaim du Voile](docs/screenshots/base_void.png)
+![Recherche de l'Essaim du Voile](docs/screenshots/research_void.png)
+![Escouade de l'Essaim du Voile](docs/screenshots/squad_void.png)
+
 ![Base et opérations](docs/screenshots/base.png)
 ![Recherche scientifique](docs/screenshots/research.png)
 ![Briefing de mission](docs/screenshots/briefing.png)
@@ -154,9 +246,11 @@ Chaque mission a une graine dérivée de la graine de campagne, de l'index de mi
 
 Le mode escarmouche est un laboratoire de bataille libre. Il se paramètre avant lancement :
 
+![Configuration d'escarmouche](docs/screenshots/skirmish.png)
+
 - objectif : élimination, sabotage, extraction ou survie ;
 - biome : station, colonie ou ruche ;
-- faction ennemie : Essaim du Voile ou Légion Cendrée ;
+- faction ennemie : Arche humaine (hostiles humains), Essaim du Voile ou Légion Cendrée ; l'escouade de l'escarmouche reste une escouade humaine de l'Arche (Assaut, Tireur, Technicien, Éclaireur) ;
 - difficulté : Recrue, Vétéran ou Cauchemar ;
 - taille d'escouade : 2 à 4 opérateurs ;
 - taille de carte : petite, moyenne ou grande ;
@@ -171,8 +265,9 @@ Le générateur `MissionGenerator` repose sur un RNG déterministe (xorshift64*)
 - des relais ou terminaux placés côté adverse selon l'objectif ;
 - une zone d'extraction de 3×3 pour les missions d'extraction ;
 - des couverts destructibles, des barils explosifs et un décor varié selon le biome ;
-- des Spectres camouflés uniquement quand l'archétype le prévoit ;
-- un unique Colosse au maximum par mission.
+- des Spectres et Ombres de l'Arche camouflés uniquement quand l'archétype le prévoit ;
+- un unique Colosse du Voile ou Goliath de l'Arche au maximum par mission, jamais promu élite ;
+- une composition adaptée à la faction adverse choisie, sans jamais mélanger les archétypes de factions différentes.
 
 Deux parties avec la même graine sont identiques ; deux graines différentes produisent un terrain, des hostiles et un briefing différents.
 
@@ -214,7 +309,7 @@ SpaceTactic/
 ├── app/                               # Android natif (Activity + Views + Canvas)
 │   └── src/main/java/com/spacetactics/app/
 │       ├── MainActivity.kt            # menu, QG, briefing, escarmouche, rapports
-│       ├── data/CampaignStore.kt      # codec JSON v1 + SharedPreferences
+│       ├── data/CampaignStore.kt      # codec JSON v2, migration v1 + SharedPreferences
 │       └── ui/                        # UiKit, TacticalMapView, BattleScreen
 ├── scripts/mutation-test.py           # tests de mutation ciblés sur :core
 ├── docs/                              # architecture et game design
@@ -226,7 +321,7 @@ Principes directeurs :
 - Toute la logique de jeu vit dans `:core`, testable sur JVM sans émulateur.
 - `:app` ne fait que de la présentation et de la persistance ; aucun calcul de règle n'y est dupliqué.
 - L'état de bataille est une structure de données sérialisable et déterministe pour une graine donnée.
-- Le codec de sauvegarde est versionné, valide les types, borne les valeurs numériques et rejette les données corrompues sans planter.
+- Le codec de sauvegarde est versionné (v2), valide la faction, les classes du roster et les technologies de la faction, borne les valeurs numériques et rejette les données corrompues sans planter ; une sauvegarde v1 sans faction est migrée automatiquement vers l'Arche humaine.
 
 Voir [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) et [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md) pour les détails.
 
@@ -276,11 +371,11 @@ L'émulateur doit être en paysage (ou en rotation automatique) ; l'activité im
 
 | Niveau | Ce qui est couvert | Volume |
 |---|---|---|
-| Unitaires `:core` | Règles de bataille, couverture, tirs, overwatch, camouflage, capacités, explosions en chaîne, objectifs, génération, IA, campagne, recherches, économie | 121 tests |
-| Intégration `:core` | Parcours complet des 8 missions avec génération et IA réelles, reprise après défaite, effet des améliorations et recherches, escarmouche paramétrée | 4 tests |
-| Unitaires `:app` | Codec de sauvegarde JSON : aller-retour, version, données invalides, bornage, collisions d'identifiants | 8 tests |
-| Instrumentés E2E `:app` | Parcours campagne réel (menu → QG → onglets → briefing → bataille → tour ennemi → abandon → persistance après relance) et lancement/abandon d'escarmouche | 2 tests |
-| Mutation `:core` | 11 régressions volontaires sur couverts, visée, camouflage, grenades, explosions, XP, coûts, caserne et génération | 11 mutants |
+| Unitaires `:core` | Règles de bataille, couverture, tirs, overwatch, camouflage, capacités, explosions en chaîne, objectifs, génération, IA (dont commandant et ombre humains), campagnes des 3 factions, arbres technologiques, doctrines, recrutement, économie | 132 tests |
+| Intégration `:core` | Parcours complet des 8 missions de l'Arche avec génération et IA réelles, parcours complet des campagnes Essaim du Voile et Légion Cendrée, reprise après défaite, effet des améliorations et recherches, escarmouche paramétrée | 5 tests |
+| Unitaires `:app` | Codec de sauvegarde JSON : aller-retour des 3 factions, version, migration v1, faction ou roster étrangers rejetés, recherches filtrées, données invalides, bornage, collisions d'identifiants | 13 tests |
+| Instrumentés E2E `:app` | Parcours campagne humaine complet (menu → QG → onglets → briefing → bataille → tour ennemi → abandon → persistance), parcours des campagnes Essaim du Voile et Légion Cendrée (sélection de faction → arbre de recherche propre → classe propre → persistance) et lancement/abandon d'escarmouche | 4 tests |
+| Mutation `:core` | 13 régressions volontaires sur couverts, visée, camouflage, grenades, explosions, XP, coûts, caserne, génération, doctrine et recrutement par faction | 13 mutants |
 
 Les tests de mutation sont déterministes, restaurés systématiquement (`finally`) et produisent `build/reports/mutation/mutation-report.{json,md}`. La CI échoue si un mutant survit ou si une cible de mutation a disparu.
 
@@ -301,9 +396,10 @@ Mesures de sécurité appliquées :
 
 - aucune permission Android déclarée, aucun accès réseau, `usesCleartextTraffic="false"` ;
 - sauvegardes et extraction de données désactivées (`allowBackup="false"`) ;
+- validation de la faction, des classes et des technologies lors du chargement d'une sauvegarde, sans exécution de code ni requête réseau ;
 - aucune donnée personnelle collectée ou transmise ;
 - minification R8 et réduction des ressources en release ;
-- lecture défensive de la sauvegarde locale (validation de version, de types et de bornes) ;
+- lecture défensive de la sauvegarde locale (validation de version, de faction, de types et de bornes) ;
 - workflows à permissions minimales (`contents: read`), actions épinglées par SHA de commit, credentials non persistés ;
 - analyse CodeQL et validation du wrapper Gradle.
 
@@ -311,7 +407,7 @@ Voir [SECURITY.md](SECURITY.md) et [PRIVACY.md](PRIVACY.md).
 
 ## Limites connues
 
-Cette version 1.0.0 est complète et jouable de bout en bout, mais elle reste un premier jalon : les limites ci-dessous sont connues et assumées.
+Cette version 1.1.0 ajoute trois campagnes jouables par faction et reste complète et jouable de bout en bout, mais elle demeure un jalon perfectible : les limites ci-dessous sont connues et assumées.
 
 ### Distribution et plateforme
 
@@ -322,18 +418,22 @@ Cette version 1.0.0 est complète et jouable de bout en bout, mais elle reste un
 
 ### Contenu et game design
 
-- Une seule campagne scénarisée de 8 opérations est incluse ; il n'y a ni campagne supplémentaire, ni éditeur de niveaux, ni contenu téléchargeable. La rejouabilité repose sur les graines, les objectifs et les paramètres d'escarmouche.
-- Le générateur procédural produit 3 biomes, 4 objectifs, 2 factions et jusqu'à 14 hostiles. Il garantit la connectivité et la jouabilité des cartes, mais ne cherche pas à produire des mises en scène narratives ou des cartes uniques à la main.
-- L'escarmouche se limite à 2–4 opérateurs et à une seule sauvegarde de campagne locale : pas de sauvegarde de plusieurs escarmouches en cours, pas de classement et pas de progression méta persistante hors campagne.
+- Trois campagnes de 8 opérations sont incluses, une par faction ; il n'y a ni éditeur de niveaux, ni contenu téléchargeable, ni campagne supplémentaire. La rejouabilité repose sur les graines, les objectifs et les paramètres d'escarmouche.
+- Les trois arbres technologiques partagent la même structure d'effets (10 effets types par faction) et les mêmes règles de modules et de coûts de base : la différenciation vient des noms, de l'identité visuelle, des classes, des ressources de départ, des doctrines de faction et des compositions ennemies. Il n'existe pas encore d'arbres réellement asymétriques ni de mécaniques uniques réservées à une faction (par exemple pas de faction biologique avec croissance passive ou de faction mercenaire avec contrats dynamiques).
+- Les campagnes xeno et cendrées restent des campagnes solo contre des factions ennemies humaines et/ou adverses ; aucune alliance, diplomatie, négociation ni interaction entre factions hors combat n'est simulée, et les fins sont des écrans textuels sans cinématique.
+- Le générateur procédural produit 3 biomes, 4 objectifs, 3 factions adverses et jusqu'à 14 hostiles. Il garantit la connectivité et la jouabilité des cartes, mais ne cherche pas à produire des mises en scène narratives ou des cartes uniques à la main.
+- L'escarmouche se limite à 2–4 opérateurs humains de l'Arche et à une seule sauvegarde de campagne locale : le choix de la faction en escarmouche ne concerne que les adversaires, pas l'escouade jouée. Pas de sauvegarde de plusieurs escarmouches en cours, pas de classement et pas de progression méta persistante hors campagne.
+- Une seule campagne peut être sauvegardée à la fois : lancer une nouvelle campagne remplace la précédente, et il n'existe pas de progression inter-campagnes partagée (modules, technologies ou vétérans ne se transfèrent pas d'une faction à l'autre).
 - L'IA est une IA tactique heuristique, déterministe et sans triche, suffisante pour rendre chaque tour intéressant ; elle n'apprend pas entre les parties et ne s'adapte pas statistiquement au style du joueur.
 - Le jeu est strictement solo et hors-ligne : pas de multijoueur, pas de coopération, pas de tour par tour asynchrone et aucun service en ligne.
 
 ### Sauvegarde et données
 
-- La progression tient dans une unique sauvegarde `SharedPreferences` au format JSON v1, stockée dans le bac à sable de l'application. Il n'y a ni sauvegarde cloud, ni synchronisation multi-appareils, ni export/import de sauvegarde.
+- La progression tient dans une unique sauvegarde `SharedPreferences` au format JSON v2, stockée dans le bac à sable de l'application. Il n'y a ni sauvegarde cloud, ni synchronisation multi-appareils, ni export/import de sauvegarde.
 - Désinstaller l'application ou effacer ses données supprime la campagne ; aucune corbeille ni restauration automatique n'est prévue.
-- La sauvegarde locale n'est pas chiffrée au niveau applicatif : elle est protégée par l'isolation du système Android, ce qui la rend lisible sur un appareil rooté ou via `run-as` sur la build de debug. Le codec valide la version, les types et les bornes pour éviter les plantages sur données corrompues, sans garantir l'intégrité cryptographique.
-- Le format de sauvegarde est versionné mais aucune migration automatique entre versions futures n'est encore implémentée ; une évolution du format devra prévoir une conversion explicite.
+- La sauvegarde locale n'est pas chiffrée au niveau applicatif : elle est protégée par l'isolation du système Android, ce qui la rend lisible sur un appareil rooté ou via `run-as` sur la build de debug. Le codec valide la version, la faction, les classes et les technologies pour éviter les plantages ou les états incohérents sur données corrompues, sans garantir l'intégrité cryptographique.
+- La migration automatique ne couvre que le passage v1 → v2 (sauvegarde historique migrée en campagne de l'Arche humaine). Il n'existe pas de migration pour des formats futurs ou inconnus, et une sauvegarde d'une faction dont le roster ou les technologies seraient altérés est rejetée plutôt que réparée.
+- Les sauvegardes v2 antérieures à une future évolution devront être migrées explicitement ; aucune procédure de rétrogradation vers la v1 n'est fournie.
 
 ### Interface et accessibilité
 
@@ -344,8 +444,8 @@ Cette version 1.0.0 est complète et jouable de bout en bout, mais elle reste un
 
 ### Qualité, tests et performance
 
-- La couverture automatisée comprend 121 tests unitaires `:core`, 4 tests d'intégration de campagne, 8 tests unitaires `:app`, 2 parcours E2E instrumentés et 11 mutants ciblés. Les tests de mutation ne couvrent qu'un échantillon volontaire du moteur, pas l'ensemble du code.
-- Les E2E tournent sur un émulateur API 36 sans interface et couvrent deux parcours critiques (campagne et escarmouche), pas chaque écran ni chaque objectif de mission. Sur cet environnement, les clics sont appliqués directement aux vues afin d'éviter que SystemUI (barre des tâches, volet) ne capte l'injection tactile ; l'ergonomie réelle des gestes et la précision tactile ne sont donc pas validées par la CI.
+- La couverture automatisée comprend 132 tests unitaires `:core`, 5 tests d'intégration de campagne, 13 tests unitaires `:app`, 4 parcours E2E instrumentés et 13 mutants ciblés. Les tests de mutation ne couvrent qu'un échantillon volontaire du moteur, pas l'ensemble du code.
+- Les E2E tournent sur un émulateur API 36 sans interface et couvrent quatre parcours critiques (campagne humaine complète, arbres de recherche et classes propres aux campagnes Essaim du Voile et Légion Cendrée, escarmouche), pas chaque écran, chaque mission ni chaque combinaison de difficulté. Sur cet environnement, les clics sont appliqués directement aux vues afin d'éviter que SystemUI (barre des tâches, volet) ne capte l'injection tactile ; l'ergonomie réelle des gestes et la précision tactile ne sont donc pas validées par la CI.
 - Aucun test de performance, de consommation batterie, de mémoire ou de tenue sur session longue (plusieurs heures) n'est automatisé ; le jeu n'a pas été profilé sur une large gamme d'appareils bas de gamme.
 - Le contrôle qualité continu repose sur la CI, le lint, les tests et CodeQL ; aucun audit de sécurité externe ni test d'intrusion n'a été réalisé.
 

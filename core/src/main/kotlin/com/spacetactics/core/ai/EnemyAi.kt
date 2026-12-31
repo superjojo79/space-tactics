@@ -117,8 +117,8 @@ object EnemyAi {
         val sabotage = state.objectiveType == ObjectiveType.SABOTAGE
         val relayAdjacent = sabotage && objectives.any { it.isActiveRelay && it.pos.chebyshevTo(mover.pos) <= 1 }
 
-        // Colosse : grenade dès qu'elle touche au moins 2 joueurs ou 1 joueur + du décor.
-        if (mover.archetype == EnemyArchetype.COLOSSUS &&
+        // Colosse ou Goliath : grenade dès qu'elle touche au moins 2 joueurs ou 1 joueur + du décor.
+        if (usesHeavyGrenade(mover.archetype) &&
             mover.ability == AbilityType.FRAG_GRENADE &&
             mover.abilityCharges > 0
         ) {
@@ -158,8 +158,8 @@ object EnemyAi {
         if (actor != null && actor.alive && actor.ap > 0) {
             val maxCover = maxCoverAgainstTargets(engine, actor.pos, targets)
 
-            // SPECTER blessé : se fondre dans l'ombre si possible.
-            if (actor.archetype == EnemyArchetype.SPECTER && actor.hp < actor.maxHp) {
+            // Spectre ou Ombre blessé : se fondre dans l'ombre si possible.
+            if (isStealthArchetype(actor.archetype) && actor.hp < actor.maxHp) {
                 val hideRes = engine.hide(actor.id)
                 if (hideRes.success) return hideRes
                 last = hideRes
@@ -210,7 +210,7 @@ object EnemyAi {
         chunk: Int
     ): PlanChoice {
         var best: PlanChoice? = null
-        val canGrenade = unit.archetype == EnemyArchetype.COLOSSUS &&
+        val canGrenade = usesHeavyGrenade(unit.archetype) &&
             unit.ability == AbilityType.FRAG_GRENADE &&
             unit.abilityCharges > 0
 
@@ -394,6 +394,12 @@ object EnemyAi {
         return if (count == 0) 0.0 else total / count
     }
 
+    private fun usesHeavyGrenade(archetype: EnemyArchetype?): Boolean =
+        archetype == EnemyArchetype.COLOSSUS || archetype == EnemyArchetype.HUMAN_COMMANDER
+
+    private fun isStealthArchetype(archetype: EnemyArchetype?): Boolean =
+        archetype == EnemyArchetype.SPECTER || archetype == EnemyArchetype.HUMAN_SPEC_OPS
+
     private fun maxDamageAfterArmor(attacker: Unit, target: Unit): Int {
         if (target.shieldLeft > 0) return 0
         val hi = max(attacker.weapon.minDamage, attacker.weapon.maxDamage)
@@ -411,8 +417,8 @@ object EnemyAi {
         score += (1.0 - hpRatio).coerceIn(0.0, 1.0) * 8.0
         // Rôles prioritaires.
         score += when (target.cls) {
-            UnitClass.TECHNICIAN -> 6.0
-            UnitClass.SCOUT -> 4.0
+            UnitClass.TECHNICIAN, UnitClass.VOID_WEAVER, UnitClass.CINDER_SAPPER -> 6.0
+            UnitClass.SCOUT, UnitClass.VOID_STALKER, UnitClass.CINDER_RAIDER -> 4.0
             else -> 0.0
         }
         if (target.markedRounds > 0) score += 5.0

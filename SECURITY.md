@@ -4,7 +4,7 @@
 
 | Version | Support sécurité |
 |---|---|
-| 1.0.x (branche `main`) | Oui |
+| 1.1.x (branche `main`) | Oui |
 
 Les correctifs de sécurité sont appliqués sur la branche `main` et publiés sous forme de nouvelles versions.
 
@@ -35,9 +35,11 @@ Les principaux risques résiduels sont donc :
 
 ### Sauvegarde locale
 
-- Format JSON versionné (`version = 1`).
-- `CampaignCodec.decode` valide la version, la structure, les types et les énumérations ; il borne les entiers (index de mission, niveau des modules, ressources, identifiants) et rejette les valeurs invalides en retournant `null`.
-- Une sauvegarde illisible ou d'une version inconnue est ignorée sans plantage ; l'utilisateur peut repartir sur une nouvelle campagne.
+- Format JSON versionné (`version = 2`) avec migration automatique des sauvegardes v1 (une sauvegarde historique sans faction devient une campagne de l'Arche humaine).
+- `CampaignCodec.decode` valide la version (1 ou 2 uniquement), la faction, les classes du roster et les technologies de la faction ; il borne les entiers (index de mission, niveau des modules, ressources, identifiants) et rejette les valeurs invalides en retournant `null`.
+- Les technologies étrangères ou inconnues présentes dans une sauvegarde sont filtrées au chargement ; un roster contenant une classe hors de la faction jouée fait rejeter la sauvegarde. Une faction absente ou inconnue en v2 est rejetée.
+- Une sauvegarde illisible ou d'une version inconnue (0, 3 ou future) est ignorée sans plantage ; l'utilisateur peut repartir sur une nouvelle campagne.
+- Les sauvegardes ne déclenchent aucune exécution de code, requête réseau ou désérialisation polymorphe : seul un parseur JSON strict lit des types primitifs.
 - Le fichier de préférences est privé à l'application (mode `MODE_PRIVATE`).
 
 ### Chaîne de build et CI

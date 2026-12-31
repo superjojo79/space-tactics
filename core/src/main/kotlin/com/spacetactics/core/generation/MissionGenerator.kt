@@ -228,6 +228,11 @@ object MissionGenerator {
         val colossusIncluded = when (request.faction) {
             Faction.VOID_SWARM -> count >= 8 || campaignMission >= 6 || request.density == EnemyDensity.HIGH
             Faction.CINDER_LEGION -> count >= 7
+            Faction.HUMAN_ARCHIVE -> count >= 7 || campaignMission >= 5 || request.density == EnemyDensity.HIGH
+        }
+        val bossArchetype = when (request.faction) {
+            Faction.HUMAN_ARCHIVE -> EnemyArchetype.HUMAN_COMMANDER
+            Faction.VOID_SWARM, Faction.CINDER_LEGION -> EnemyArchetype.COLOSSUS
         }
         val roster: List<Pair<EnemyArchetype, Int>> = when (request.faction) {
             Faction.VOID_SWARM -> listOf(
@@ -240,6 +245,12 @@ object MissionGenerator {
                 EnemyArchetype.LEGION_MERC to 44,
                 EnemyArchetype.LEGION_HEAVY to 30,
                 EnemyArchetype.LEGION_SNIPER to 26
+            )
+            Faction.HUMAN_ARCHIVE -> listOf(
+                EnemyArchetype.HUMAN_TROOPER to 34,
+                EnemyArchetype.HUMAN_HEAVY to 24,
+                EnemyArchetype.HUMAN_SNIPER to 22,
+                EnemyArchetype.HUMAN_SPEC_OPS to 20
             )
         }
         val totalWeight = roster.sumOf { it.second }
@@ -267,7 +278,7 @@ object MissionGenerator {
         archetypes.addAll(picks)
         if (colossusIncluded) {
             val insertAt = rng.nextInt(archetypes.size + 1)
-            archetypes.add(insertAt, EnemyArchetype.COLOSSUS)
+            archetypes.add(insertAt, bossArchetype)
         }
         val eliteProb = when (request.difficulty) {
             Difficulty.RECRUIT -> 0.05
@@ -278,13 +289,14 @@ object MissionGenerator {
         var elites = 0
         return List(count) { index ->
             val arch = archetypes.getOrElse(index) { roster.first().first }
-            val colossus = arch == EnemyArchetype.COLOSSUS
+            val boss = arch == EnemyArchetype.COLOSSUS || arch == EnemyArchetype.HUMAN_COMMANDER
             var elite = false
-            if (!colossus && elites < maxElites && rng.nextBoolean(eliteProb)) {
+            if (!boss && elites < maxElites && rng.nextBoolean(eliteProb)) {
                 elite = true
                 elites++
             }
-            EnemyPlan(arch, elite, hidden = arch == EnemyArchetype.SPECTER)
+            val hidden = arch == EnemyArchetype.SPECTER || arch == EnemyArchetype.HUMAN_SPEC_OPS
+            EnemyPlan(arch, elite, hidden = hidden)
         }
     }
 

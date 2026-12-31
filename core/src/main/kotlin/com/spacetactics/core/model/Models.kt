@@ -10,18 +10,56 @@ enum class UnitClass(val label: String) {
     ASSAULT("Assaut"),
     MARKSMAN("Tireur"),
     TECHNICIAN("Technicien"),
-    SCOUT("Éclaireur")
+    SCOUT("Éclaireur"),
+    VOID_RAVAGER("Ravageur"),
+    VOID_SPITTER("Cracheur"),
+    VOID_WEAVER("Tisseur"),
+    VOID_STALKER("Traqueur"),
+    CINDER_BREACHER("Briseur"),
+    CINDER_SHARPSHOOTER("Longue-vue"),
+    CINDER_SAPPER("Sapeur"),
+    CINDER_RAIDER("Pillard")
 }
 
 enum class EnemyArchetype {
     LARVA, VOID_TROOPER, SENTINEL, SPECTER,
     LEGION_MERC, LEGION_HEAVY, LEGION_SNIPER,
-    COLOSSUS
+    COLOSSUS,
+    HUMAN_TROOPER, HUMAN_HEAVY, HUMAN_SNIPER, HUMAN_SPEC_OPS, HUMAN_COMMANDER
 }
 
-enum class Faction(val label: String) {
-    VOID_SWARM("Essaim du Voile"),
-    CINDER_LEGION("Légion Cendrée")
+enum class Faction(
+    val label: String,
+    val shortLabel: String,
+    val doctrineLabel: String,
+    val summary: String,
+    val baseLabel: String,
+    val researchLabel: String
+) {
+    HUMAN_ARCHIVE(
+        "Arche humaine",
+        "Arche",
+        "Protocole Arkhé",
+        "Polyvalence, blindage et logistique. L'Arche tient la ligne face à l'Essaim et à la Légion.",
+        "Arche orbitale",
+        "Bureau scientifique"
+    ),
+    VOID_SWARM(
+        "Essaim du Voile",
+        "Essaim",
+        "Instinct de la Ruche",
+        "Voracité, mobilité et régénération. Le Voile pullule de xénon et de science, mais manque de crédits.",
+        "Ruche-mère",
+        "Chambre de mutation"
+    ),
+    CINDER_LEGION(
+        "Légion Cendrée",
+        "Légion",
+        "Doctrine des Cendres",
+        "Blindage, feu nourri et contrats. La Légion roule sur les crédits et les alliages, mais la science se paie cher.",
+        "Forge des Cendres",
+        "Bureau des contrats"
+    )
 }
 
 enum class Biome(val label: String) {

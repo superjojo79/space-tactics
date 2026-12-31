@@ -90,7 +90,8 @@ class BattleEngine(val state: BattleState) {
             var nextId = (squad.maxOfOrNull { it.id } ?: 0) + 1
             val difficulty: Difficulty = mission.request.difficulty
             for (spawn in mission.enemySpawns) {
-                val hidden = spawn.hidden && spawn.archetype == EnemyArchetype.SPECTER
+                val hidden = spawn.hidden &&
+                    (spawn.archetype == EnemyArchetype.SPECTER || spawn.archetype == EnemyArchetype.HUMAN_SPEC_OPS)
                 val enemy = UnitCatalog.enemyUnit(
                     archetype = spawn.archetype,
                     id = nextId++,

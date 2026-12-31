@@ -2,6 +2,7 @@ package com.spacetactics.core.campaign
 
 import com.spacetactics.core.generation.MissionGenerator
 import com.spacetactics.core.model.Difficulty
+import com.spacetactics.core.model.Faction
 import com.spacetactics.core.model.MissionRequest
 import com.spacetactics.core.model.SquadBonuses
 import com.spacetactics.core.model.Unit
@@ -12,31 +13,44 @@ import kotlin.math.roundToInt
 
 /**
  * Moteur de campagne : gère l'état persistant (ressources, base, recherche, escouade)
- * et la progression sur les 8 missions réparties en 3 chapitres.
+ * et la progression sur les 8 missions réparties en 3 chapitres, pour la faction jouée.
  */
 class CampaignEngine(initial: CampaignState? = null) {
-    var state: CampaignState = initial ?: buildCampaign(1L, Difficulty.VETERAN)
+    var state: CampaignState = initial ?: buildCampaign(1L, Difficulty.VETERAN, Faction.HUMAN_ARCHIVE)
         private set
 
     // ---------------------------------------------------------------- Campagne
 
-    fun newCampaign(seed: Long, difficulty: Difficulty): CampaignState {
-        state = buildCampaign(seed, difficulty)
+    fun newCampaign(seed: Long, difficulty: Difficulty): CampaignState =
+        newCampaign(seed, difficulty, Faction.HUMAN_ARCHIVE)
+
+    fun newCampaign(seed: Long, difficulty: Difficulty, faction: Faction): CampaignState {
+        state = buildCampaign(seed, difficulty, faction)
         return state
     }
 
-    private fun buildCampaign(seed: Long, difficulty: Difficulty): CampaignState {
-        val startResources = when (difficulty) {
-            Difficulty.RECRUIT -> Resources(credits = 220, alloys = 90, xenon = 25, science = 8)
-            Difficulty.VETERAN -> Resources(credits = 180, alloys = 70, xenon = 20, science = 6)
-            Difficulty.NIGHTMARE -> Resources(credits = 150, alloys = 60, xenon = 15, science = 4)
+    private fun buildCampaign(seed: Long, difficulty: Difficulty, faction: Faction): CampaignState {
+        val startResources = startingResources(faction, difficulty)
+        val roster = when (faction) {
+            Faction.HUMAN_ARCHIVE -> listOf(
+                RosterUnit(id = 1L, name = "Sgt. Kael Rook", cls = UnitClass.ASSAULT),
+                RosterUnit(id = 2L, name = "Cap. Lyra Voss", cls = UnitClass.MARKSMAN),
+                RosterUnit(id = 3L, name = "Dr. Imani Okafor", cls = UnitClass.TECHNICIAN),
+                RosterUnit(id = 4L, name = "Ombre 7", cls = UnitClass.SCOUT)
+            )
+            Faction.VOID_SWARM -> listOf(
+                RosterUnit(id = 1L, name = "Xyl'Vora", cls = UnitClass.VOID_RAVAGER),
+                RosterUnit(id = 2L, name = "Sseth", cls = UnitClass.VOID_SPITTER),
+                RosterUnit(id = 3L, name = "Naya", cls = UnitClass.VOID_WEAVER),
+                RosterUnit(id = 4L, name = "Nyx", cls = UnitClass.VOID_STALKER)
+            )
+            Faction.CINDER_LEGION -> listOf(
+                RosterUnit(id = 1L, name = "Cap. Drakos Venn", cls = UnitClass.CINDER_BREACHER),
+                RosterUnit(id = 2L, name = "Sgt. Mara Solis", cls = UnitClass.CINDER_SHARPSHOOTER),
+                RosterUnit(id = 3L, name = "Ing. Lazlo Krane", cls = UnitClass.CINDER_SAPPER),
+                RosterUnit(id = 4L, name = "Vipère", cls = UnitClass.CINDER_RAIDER)
+            )
         }
-        val roster = listOf(
-            RosterUnit(id = 1L, name = "Sgt. Kael Rook", cls = UnitClass.ASSAULT),
-            RosterUnit(id = 2L, name = "Cap. Lyra Voss", cls = UnitClass.MARKSMAN),
-            RosterUnit(id = 3L, name = "Dr. Imani Okafor", cls = UnitClass.TECHNICIAN),
-            RosterUnit(id = 4L, name = "Ombre 7", cls = UnitClass.SCOUT)
-        )
         return CampaignState(
             runSeed = seed,
             difficulty = difficulty,
@@ -48,13 +62,25 @@ class CampaignEngine(initial: CampaignState? = null) {
             nextRosterId = 5L,
             completed = false,
             failedAttempts = 0,
-            lastReport = "Nouvelle campagne lancée en difficulté ${difficulty.label}. " +
-                "Huit missions vous séparent de l'aube noire : équipez, recherchez et ménagez votre escouade."
+            lastReport = openingReport(faction, difficulty),
+            faction = faction
         )
     }
 
+    private fun openingReport(faction: Faction, difficulty: Difficulty): String = when (faction) {
+        Faction.HUMAN_ARCHIVE ->
+            "Nouvelle campagne lancée en difficulté ${difficulty.label}. " +
+                "Huit missions vous séparent de l'aube noire : équipez, recherchez et ménagez votre escouade."
+        Faction.VOID_SWARM ->
+            "Nouvelle campagne de l'Essaim du Voile lancée en difficulté ${difficulty.label}. " +
+                "Huit missions vous séparent de l'ère du silence : dévorez, mutez et étendez la Ruche."
+        Faction.CINDER_LEGION ->
+            "Nouveau contrat de la Légion Cendrée signé en difficulté ${difficulty.label}. " +
+                "Huit missions vous séparent du dernier paiement : encaissez, équipez et brûlez ce qui résiste."
+    }
+
     fun currentMission(): CampaignMissionDef? =
-        if (state.completed) null else CampaignContent.missions.getOrNull(state.missionIndex)
+        if (state.completed) null else CampaignContent.missionsFor(state.faction).getOrNull(state.missionIndex)
 
     fun missionRequest(): MissionRequest? {
         if (state.completed) return null
@@ -103,26 +129,32 @@ class CampaignEngine(initial: CampaignState? = null) {
     }
 
     fun doctrine(): SquadBonuses {
-        val techs = state.researched
         val workshopBonus = (state.modules.workshop.coerceIn(1, CampaignContent.MAX_MODULE_LEVEL) - 1)
         val commandLevel = state.modules.command.coerceIn(1, CampaignContent.MAX_MODULE_LEVEL)
-        val rewardMultiplier = (1.0 + 0.10 * (commandLevel - 1)) *
-            (if (ResearchCatalog.LOGISTICS in techs) 1.15 else 1.0)
-        return SquadBonuses(
-            rangedDamage = workshopBonus + if (ResearchCatalog.BALLISTICS in techs) 1 else 0,
-            armor = workshopBonus +
-                (if (ResearchCatalog.ALLOYS in techs) 1 else 0) +
-                (if (ResearchCatalog.REACTIVE in techs) 1 else 0),
-            aim = if (ResearchCatalog.OPTICS in techs) 8 else 0,
-            mobility = if (ResearchCatalog.KINETICS in techs) 1 else 0,
-            maxHp = if (ResearchCatalog.REACTIVE in techs) 3 else 0,
-            grenadeRadiusBonus = if (ResearchCatalog.PLASMA in techs) 1 else 0,
-            grenadeDamageBonus = if (ResearchCatalog.PLASMA in techs) 1 else 0,
-            repairBonus = if (ResearchCatalog.NANO in techs) 3 else 0,
-            markBonus = if (ResearchCatalog.DISTRIBUTED in techs) 8 else 0,
-            overwatchBonus = if (ResearchCatalog.DISTRIBUTED in techs) 15 else 0,
-            firstHitShield = if (ResearchCatalog.ADAPTIVE in techs) 2 else 0,
-            rewardMultiplier = rewardMultiplier
+        var bonuses = SquadBonuses(rangedDamage = workshopBonus, armor = workshopBonus)
+        var researchRewardMultiplier = 1.0
+        for (id in state.researched) {
+            val def = ResearchCatalog.byId(id) ?: continue
+            if (def.faction != state.faction) continue
+            val b = def.bonuses
+            bonuses = SquadBonuses(
+                rangedDamage = bonuses.rangedDamage + b.rangedDamage,
+                armor = bonuses.armor + b.armor,
+                aim = bonuses.aim + b.aim,
+                mobility = bonuses.mobility + b.mobility,
+                maxHp = bonuses.maxHp + b.maxHp,
+                grenadeRadiusBonus = bonuses.grenadeRadiusBonus + b.grenadeRadiusBonus,
+                grenadeDamageBonus = bonuses.grenadeDamageBonus + b.grenadeDamageBonus,
+                repairBonus = bonuses.repairBonus + b.repairBonus,
+                markBonus = bonuses.markBonus + b.markBonus,
+                overwatchBonus = bonuses.overwatchBonus + b.overwatchBonus,
+                firstHitShield = bonuses.firstHitShield + b.firstHitShield,
+                rewardMultiplier = bonuses.rewardMultiplier
+            )
+            researchRewardMultiplier *= b.rewardMultiplier
+        }
+        return bonuses.copy(
+            rewardMultiplier = (1.0 + 0.10 * (commandLevel - 1)) * researchRewardMultiplier
         )
     }
 
@@ -202,11 +234,13 @@ class CampaignEngine(initial: CampaignState? = null) {
 
     fun isResearchAvailable(id: String): Boolean {
         val def = ResearchCatalog.byId(id) ?: return false
+        if (def.faction != state.faction) return false
         return def.prerequisites.all { it in state.researched }
     }
 
     fun canResearch(id: String): Boolean {
         val def = ResearchCatalog.byId(id) ?: return false
+        if (def.faction != state.faction) return false
         if (id in state.researched) return false
         if (!isResearchAvailable(id)) return false
         return state.resources.canAfford(def.cost)
@@ -215,6 +249,12 @@ class CampaignEngine(initial: CampaignState? = null) {
     fun startResearch(id: String): CampaignActionResult {
         val def = ResearchCatalog.byId(id)
             ?: return CampaignActionResult(false, "Technologie inconnue : $id.")
+        if (def.faction != state.faction) {
+            return CampaignActionResult(
+                false,
+                "La technologie « ${def.name} » relève de ${def.faction.label}, pas de ${state.faction.label}."
+            )
+        }
         if (id in state.researched) {
             return CampaignActionResult(false, "La technologie « ${def.name} » est déjà acquise.")
         }
@@ -250,9 +290,16 @@ class CampaignEngine(initial: CampaignState? = null) {
         )
 
     fun canRecruit(cls: UnitClass): Boolean =
-        state.roster.size < maxRoster() && state.resources.canAfford(recruitCost)
+        cls in UnitCatalog.classesFor(state.faction) &&
+            state.roster.size < maxRoster() && state.resources.canAfford(recruitCost)
 
     fun recruit(cls: UnitClass): CampaignActionResult {
+        if (cls !in UnitCatalog.classesFor(state.faction)) {
+            return CampaignActionResult(
+                false,
+                "La classe ${cls.label} n'appartient pas à ${state.faction.label}."
+            )
+        }
         if (state.roster.size >= maxRoster()) {
             return CampaignActionResult(
                 false,
@@ -344,6 +391,7 @@ class CampaignEngine(initial: CampaignState? = null) {
 
         val nextIndex = state.missionIndex + 1
         val campaignCompleted = nextIndex >= CampaignContent.MISSION_COUNT
+        val missions = CampaignContent.missionsFor(state.faction)
         val report = buildString {
             append("Mission « ${def.title} » accomplie. ")
             append("Récompenses : ${formatResources(reward)}. ")
@@ -356,9 +404,9 @@ class CampaignEngine(initial: CampaignState? = null) {
                 append("Promotions : ${promotions.joinToString(", ")}. ")
             }
             if (campaignCompleted) {
-                append("Campagne terminée : l'aube noire est repoussée et le système est sauvé.")
+                append("Campagne terminée : ${CampaignContent.endingReportSummary(state.faction)}.")
             } else {
-                val next = CampaignContent.missions.getOrNull(nextIndex)
+                val next = missions.getOrNull(nextIndex)
                 append("Prochaine mission : ${next?.title ?: "à venir"}.")
             }
         }.trim()
@@ -403,6 +451,24 @@ class CampaignEngine(initial: CampaignState? = null) {
     }
 
     companion object {
+        fun startingResources(faction: Faction, difficulty: Difficulty): Resources = when (faction) {
+            Faction.HUMAN_ARCHIVE -> when (difficulty) {
+                Difficulty.RECRUIT -> Resources(credits = 220, alloys = 90, xenon = 25, science = 8)
+                Difficulty.VETERAN -> Resources(credits = 180, alloys = 70, xenon = 20, science = 6)
+                Difficulty.NIGHTMARE -> Resources(credits = 150, alloys = 60, xenon = 15, science = 4)
+            }
+            Faction.VOID_SWARM -> when (difficulty) {
+                Difficulty.RECRUIT -> Resources(credits = 200, alloys = 70, xenon = 35, science = 10)
+                Difficulty.VETERAN -> Resources(credits = 160, alloys = 55, xenon = 30, science = 8)
+                Difficulty.NIGHTMARE -> Resources(credits = 130, alloys = 45, xenon = 25, science = 6)
+            }
+            Faction.CINDER_LEGION -> when (difficulty) {
+                Difficulty.RECRUIT -> Resources(credits = 230, alloys = 100, xenon = 15, science = 5)
+                Difficulty.VETERAN -> Resources(credits = 190, alloys = 80, xenon = 12, science = 4)
+                Difficulty.NIGHTMARE -> Resources(credits = 160, alloys = 70, xenon = 10, science = 3)
+            }
+        }
+
         private val recruitNames: Map<UnitClass, List<String>> = mapOf(
             UnitClass.ASSAULT to listOf(
                 "Sgt. Dax Mercer", "Cpl. Rhea Kovac", "Sgt. Bastien Lorca", "Cpl. Nia Tanaka",
@@ -422,6 +488,41 @@ class CampaignEngine(initial: CampaignState? = null) {
             UnitClass.SCOUT to listOf(
                 "Ombre 12", "Corvus", "Mante 4", "Silas Vane", "Nyctal",
                 "Iris Sombre", "Faucon 9", "Rook", "Vesper", "Lynx 3"
+            ),
+            UnitClass.VOID_RAVAGER to listOf(
+                "Karr'Vex", "Morg", "Zel'Thu", "Rhak", "Vexa",
+                "Tor'Kul", "Kriv", "Sha'Rak", "Ulg", "Ner'Zhul"
+            ),
+            UnitClass.VOID_SPITTER to listOf(
+                "Ssil", "Kra'To", "Vorum", "Ix", "Thass",
+                "Gor'Vil", "Yssa", "Drak'No", "Sul", "Khepri"
+            ),
+            UnitClass.VOID_WEAVER to listOf(
+                "Tiss'Laa", "Orun", "Mira'Se", "Vel", "Kaa'Rin",
+                "Syra", "Thal", "Ilyx", "Noth", "Ael'Vora"
+            ),
+            UnitClass.VOID_STALKER to listOf(
+                "Rhaz", "Vosk", "Iltha", "Sarn", "Zuul",
+                "Kaela", "Osh", "Vryn", "Mörk", "Sith'Ra"
+            ),
+            UnitClass.CINDER_BREACHER to listOf(
+                "Sgt. Boran Hale", "Cpl. Vesta Krol", "Sgt. Tarek Orlov", "Cpl. Greta Morn",
+                "Sgt. Silas Draeg", "Cpl. Yara Voss", "Sgt. Ivo Baran", "Cpl. Nessa Rourke",
+                "Sgt. Kellen Ward", "Cpl. Zoya Minsk"
+            ),
+            UnitClass.CINDER_SHARPSHOOTER to listOf(
+                "Cap. Daria Locke", "Sgt. Emeric Voln", "Cap. Ronan Strix", "Sgt. Alba Reyes",
+                "Cap. Ines Marrow", "Sgt. Pavel Brandt", "Cap. Nex Calder", "Sgt. Orla Finch",
+                "Cap. Tobias Vane", "Sgt. Selka Rynn"
+            ),
+            UnitClass.CINDER_SAPPER to listOf(
+                "Ing. Milo Kranz", "Dr. Edda Voss", "Ing. Rurik Sato", "Dr. Nia Calder",
+                "Ing. Otto Brandt", "Dr. Leona Pike", "Ing. Grigor Hal", "Dr. Sienna Kade",
+                "Ing. Bram Vex", "Dr. Yuki Orlov"
+            ),
+            UnitClass.CINDER_RAIDER to listOf(
+                "Sangle 6", "Requin", "Lame 3", "Cendre", "Fosse",
+                "Morsure", "Errance", "Silex", "Ronce", "Éclat 9"
             )
         )
     }

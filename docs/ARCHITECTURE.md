@@ -33,7 +33,7 @@ Space Tactics est une application Android native en Kotlin, organisée en deux m
 
 ### Modèles (`model/Models.kt`)
 
-Types immuables (data classes) et énumérations : `Pos`, `Tile`, `GameMap`, `Unit`, `Weapon`, `Objective`, `MissionRequest`, `GeneratedMission`, `UnitReport`, `ActionResult`, `BattleState`.
+Types immuables (data classes) et énumérations : `Pos`, `Tile`, `GameMap`, `Unit`, `Weapon`, `Objective`, `MissionRequest`, `GeneratedMission`, `UnitReport`, `ActionResult`, `BattleState`, ainsi que `Faction` (Arche humaine, Essaim du Voile, Légion Cendrée), `UnitClass` (12 classes) et `EnemyArchetype` (8 archétypes xeno/cendrés et 5 archétypes humains). `Faction` porte ses libellés d'interface (nom, doctrine, base, laboratoire).
 
 - `DeterministicRng` : générateur xorshift64* à état explicite, sans dépendance système. Toute génération ou tout tirage passe par une graine dérivée, ce qui rend les parties reproductibles.
 - `GameMap.tileAt`/`get` encapsule l'accès aux tuiles ; `coverBonus(target, attacker)` retourne 0, 20 ou 35 selon le type de couvert et l'orientation de l'attaque.
@@ -73,7 +73,7 @@ Les résultats d'action sont des `ActionResult(success, message)` en français, 
 - `seedFor(runSeed, missionIndex, attempt)` dérive une graine stable par mission et par tentative.
 - `generate(request)` construit une carte selon le biome (station, colonie, ruche), vérifie la connexité par BFS 4 directions, réserve des zones de déploiement 3×3, place les ennemis dans la moitié droite à distance minimale de l'escouade, les objectifs côté adverse, les couverts destructibles et les barils.
 - Les objectifs dépendent du type de mission : relais destructibles, terminaux non destructibles, zone d'extraction, tours de survie.
-- Les spawns ennemis respectent la faction, la densité, la difficulté et les contraintes d'archétype (Colosse unique, Spectres cachés).
+- Les spawns ennemis respectent la faction, la densité, la difficulté et les contraintes d'archétype : Colosse du Voile ou Goliath de l'Arche unique et jamais promu élite, Spectres et Ombres de l'Arche cachés, aucun mélange inter-factions. `UnitCatalog.enemyUnit` unifie le traitement des deux boss (`eliteActive = elite && !boss`).
 - La génération est déterministe : même `MissionRequest` ⇒ même `GeneratedMission`.
 
 ### EnemyAi
@@ -84,16 +84,19 @@ Les résultats d'action sont des `ActionResult(success, message)` en français, 
 2. pour chaque case, évalue les cibles tirables (chances, dégâts moyens, bonus d'élimination, rôle, PV, distance) ;
 3. évalue la survie (couverture, exposition aux lignes de vue adverses, barils proches) et l'accès aux objectifs ;
 4. choisit le meilleur couple action/déplacement, en découpant le trajet en au plus deux tronçons ;
-5. gère les cas particuliers : grenade du Colosse avec rayon réel, sabotage des relais, pas de piratage du terminal d'extraction, Spectre blessé qui se cache, Overwatch si couverture ≥ 20, accroupi sous 35 % de PV, sinon fin de tour.
+5. gère les cas particuliers : grenade du Colosse du Voile ou du Goliath de l'Arche avec rayon réel (`usesHeavyGrenade`), sabotage des relais, pas de piratage du terminal d'extraction, Spectre ou Ombre de l'Arche blessés qui se cachent (`isStealthArchetype`), Overwatch si couverture ≥ 20, accroupi sous 35 % de PV, sinon fin de tour.
 
 L'IA est encapsulée dans un `try/catch` de sécurité : une erreur inattendue retombe sur `endUnitTurn` plutôt que de bloquer la partie. Elle est déterministe et n'accède à aucune information cachée au joueur.
 
 ### Campagne (`campaign/`)
 
-- `CampaignContent` : 8 définitions de missions (chapitre, titre, briefing, objectif, biome, faction, difficulté, carte, effectif de base, récompense, indicateur de menace).
-- `ResearchCatalog` : 10 technologies avec prérequis, coûts et résumés d'effet.
-- `CampaignEngine` : machine d'état de campagne. Méthodes principales : `newCampaign`, `currentMission`, `missionRequest`, `buildSquad`, `doctrine`, `equipmentTier`, `upgradeCost`/`canUpgrade`/`upgradeModule`, `isResearchAvailable`/`canResearch`/`startResearch`, `canRecruit`/`recruit`, `missionRewardPreview`, `completeMission`, `failMission`.
-- `completeMission` distribue l'XP (25 par élimination + 40 par victoire), calcule les montées de niveau, retire les morts du roster, avance l'index de mission et crédite les récompenses modulées par les modules, la doctrine, la difficulté et la technologie Logistique orbitale.
+- `CampaignContent` : 24 définitions de missions (8 par faction, chapitres `[0,0,0,1,1,1,2,2]`), exposées par `missionsFor(faction)`. Chaque campagne possède ses titres, briefings, objectifs, biomes, adversaires et sa fin propre (`endingTitle`, `endingText`, `endingReportSummary`). Aucune campagne n'oppose une faction à elle-même.
+- `ResearchCatalog` : 30 technologies (10 par faction) avec prérequis, coûts, résumés et `ResearchDef.faction`/`bonuses`. `forFaction(faction)` retourne l'arbre jouable, `byId` l'index global.
+- `UnitCatalog` : 12 classes réparties par faction via `classesFor(faction)` (4 classes par faction), avec statistiques, armes, capacités et charges (`doubleChargeClasses`). Les pools de noms de recrutement sont propres à chaque faction.
+- `CampaignEngine` : machine d'état de campagne. Méthodes principales : `newCampaign(seed, difficulty, faction)`, `currentMission`, `missionRequest`, `buildSquad`, `doctrine`, `equipmentTier`, `upgradeCost`/`canUpgrade`/`upgradeModule`, `isResearchAvailable`/`canResearch`/`startResearch`, `canRecruit`/`recruit`, `missionRewardPreview`, `completeMission`, `failMission`.
+- La doctrine agrège les bonus d'atelier et les technologies recherchées de la faction uniquement (`if (def.faction != state.faction) continue`) ; le multiplicateur de récompenses combine QG et technologie de récompense de la faction.
+- La recherche et le recrutement refusent toute technologie ou classe étrangère. Les ressources de départ varient par faction et difficulté (`startingResources`).
+- `completeMission` distribue l'XP (25 par élimination + 40 par victoire), calcule les montées de niveau, retire les morts du roster, avance l'index de mission et crédite les récompenses modulées par les modules, la doctrine, la difficulté et la technologie de récompense de la faction.
 - `failMission` incrémente `failedAttempts`, conserve l'escouade et permet un nouvel assaut avec un hostile de moins et un nouveau terrain.
 - L'état complet est sérialisable en JSON (voir `CampaignCodec`).
 
@@ -103,15 +106,17 @@ L'IA est encapsulée dans un `try/catch` de sécurité : une erreur inattendue r
 
 Activité unique en `sensorLandscape`, plein écran immersif. Elle pilote une navigation interne par écrans :
 
-- menu principal (continuer, nouvelle campagne, escarmouche, effacer la sauvegarde) ;
-- création de campagne (3 difficultés, graine optionnelle) ;
-- quartier général à 4 onglets : Opérations, Base, Recherche, Escouade ;
+- menu principal (continuer la campagne sauvegardée avec sa faction, nouvelle campagne, escarmouche, effacer la sauvegarde) ;
+- création de campagne compacte (choix parmi les 3 factions, 3 difficultés, graine optionnelle) ;
+- quartier général à 4 onglets : Opérations, Base, Recherche, Escouade, avec titres, localisation, arbre technologique et classes adaptés à la faction ;
 - briefing de mission ;
 - bataille (délègue à `BattleScreen`) ;
 - rapport de campagne (victoire, défaite, campagne accomplie) ;
 - configuration d'escarmouche et rapport d'escarmouche.
 
-Les vues sont construites programmatiquement via `UiKit` (palette sombre, boutons `HudButton`, panneaux, titres, libellés, champ de graine). Des tags de test stables (`btn_*`, `tab_*`, `difficulty_*`) permettent les tests instrumentés sans dépendre des libellés.
+Les vues sont construites programmatiquement via `UiKit` (palette sombre, boutons `HudButton`, panneaux, titres, libellés, champ de graine, `classAccent`/`enemyAccent`). Des tags de test stables (`btn_*`, `tab_*`, `difficulty_*`, `faction_*`, `campaign_seed`) permettent les tests instrumentés sans dépendre des libellés.
+
+La configuration d'escarmouche propose les trois factions ennemies (`Faction.values()`) ; l'escouade jouée en escarmouche reste humaine MK I (`launchSkirmish`).
 
 ### BattleScreen
 
@@ -137,9 +142,9 @@ Vue Canvas custom :
 
 ### Persistance (`data/CampaignStore.kt`)
 
-- `CampaignCodec.encode(state)` produit un JSON versionné (`version = 1`).
-- `CampaignCodec.decode(raw)` valide la version, les types, les énumérations et borne les entiers ; toute anomalie retourne `null` sans exception.
-- `CampaignStore` lit et écrit une chaîne unique dans `SharedPreferences` (`space_tactics_save_v1`, clé `campaign`).
+- `CampaignCodec.encode(state)` produit un JSON versionné (`version = 2`, avec le champ `faction`).
+- `CampaignCodec.decode(raw)` accepte la v1 (sans faction, migrée vers `HUMAN_ARCHIVE`) et la v2 ; il rejette les versions 0, 3 ou futures. Il valide la faction, filtre les technologies étrangères ou inconnues, rejette un roster contenant une classe hors `UnitCatalog.classesFor(faction)`, borne les entiers (dont `missionIndex` 0..8) ; toute anomalie retourne `null` sans exception.
+- `CampaignStore` lit et écrit une chaîne unique dans `SharedPreferences` (`space_tactics_save_v1`, clé `campaign`), format de stockage inchangé.
 - La sauvegarde est déclenchée après création de campagne, amélioration, recherche, recrutement et fin de bataille.
 
 ## Flux d'une bataille de campagne
@@ -172,5 +177,5 @@ Vue Canvas custom :
 - Aucune permission déclarée dans le manifeste.
 - `usesCleartextTraffic="false"`, `allowBackup="false"`.
 - Aucune donnée utilisateur quittant l'appareil.
-- Lecture défensive de la sauvegarde : une sauvegarde corrompue ou d'une version inconnue est ignorée et le menu propose une nouvelle campagne.
+- Lecture défensive de la sauvegarde : une sauvegarde corrompue, d'une version inconnue ou incohérente avec la faction (classe étrangère, faction inconnue) est ignorée et le menu propose une nouvelle campagne.
 - Release avec minification R8 et réduction des ressources ; règles ProGuard fournies.
