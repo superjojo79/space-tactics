@@ -361,10 +361,10 @@ Voir [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) et [docs/GAME_DESIGN.md](docs/
 ### Prérequis
 
 - JDK 17 ou supérieur (le projet est développé et testé sur JDK 25 et Java 21 en CI).
-- Android SDK avec API 36 et build-tools 36.
+- Android SDK avec API 37.0 (compilation) et build-tools 36.
 - Gradle n'est pas nécessaire : le wrapper 9.9.4 est fourni.
 
-Le wrapper utilise la version de Gradle 9.9.4 et le plugin Android Gradle 9.5.1. Définir `ANDROID_HOME` ou créer `local.properties` avec `sdk.dir=...`.
+Le wrapper utilise la version de Gradle 9.9.4, le plugin Android Gradle 9.5.3 et Kotlin 2.5.0. Définir `ANDROID_HOME` ou créer `local.properties` avec `sdk.dir=...`.
 
 ### Commandes utiles
 
@@ -444,7 +444,7 @@ Cette version 1.2.0 ajoute le tutoriel et la légende, les explications d'action
 
 - L'APK fourni est un APK de debug auto-signé (`com.spacetactics.app.debug`), débuggable et destiné aux tests ou à l'installation directe. Il ne doit pas être distribué comme build de production.
 - Aucune release signée, aucun bundle AAB et aucun pipeline de publication Play Store ne sont fournis ; il faudra créer un keystore de release conservé hors dépôt, configurer la signature et renseigner la fiche de confidentialité du store.
-- Le jeu cible Android 8.0 (API 26) et les versions ultérieures, avec compilation et ciblage API 36. Il est validé sur un émulateur API 36 en CI, mais n'a pas fait l'objet d'une campagne de tests sur une matrice d'appareils physiques et de surcouches constructeurs (Samsung, Xiaomi, etc.).
+- Le jeu cible Android 8.0 (API 26) et les versions ultérieures, avec compilation API 37.0 et ciblage API 36 (le ciblage 37 n'est pas encore activé en attendant une campagne de tests dédiée). Il est validé sur un émulateur API 36 en CI, mais n'a pas fait l'objet d'une campagne de tests sur une matrice d'appareils physiques et de surcouches constructeurs (Samsung, Xiaomi, etc.).
 - L'expérience est tactile et verrouillée en paysage (`sensorLandscape`) : pas de mode portrait, pas de manette ni de prise en charge clavier, et aucun test d'ergonomie sur écrans pliables ou tablettes.
 
 ### Contenu et game design
