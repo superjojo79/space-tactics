@@ -364,7 +364,7 @@ Voir [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) et [docs/GAME_DESIGN.md](docs/
 - Android SDK avec API 37.0 (compilation) et build-tools 36.
 - Gradle n'est pas nécessaire : le wrapper 9.9.4 est fourni.
 
-Le wrapper utilise la version de Gradle 9.9.4, le plugin Android Gradle 9.5.3 et Kotlin 2.5.0. Définir `ANDROID_HOME` ou créer `local.properties` avec `sdk.dir=...`.
+Le wrapper utilise la version de Gradle 9.9.4, le plugin Android Gradle 9.5.3 et Kotlin 2.4.21 (version plafonnée en attendant que l'analyse CodeQL prenne en charge Kotlin 2.4.30 et supérieures). Définir `ANDROID_HOME` ou créer `local.properties` avec `sdk.dir=...`.
 
 ### Commandes utiles
 

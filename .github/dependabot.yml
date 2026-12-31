@@ -18,6 +18,13 @@ updates:
       gradle-dependencies:
         patterns:
           - "*"
+    ignore:
+      # L'extracteur Kotlin de CodeQL ne prend pas encore en charge Kotlin 2.4.30+
+      # (dont 2.5.0) : à retirer dès que codeql-action le supportera.
+      - dependency-name: "org.jetbrains.kotlin.jvm"
+        versions: [">= 2.4.30"]
+      - dependency-name: "org.jetbrains.kotlin.*"
+        versions: [">= 2.4.30"]
 
   - package-ecosystem: github-actions
     directory: "/"
