@@ -1,6 +1,7 @@
 package com.spacetactics.app
 
 import android.content.Context
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -13,6 +14,7 @@ import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withTagValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import org.hamcrest.Matchers.equalTo
 import org.junit.After
 import org.junit.Assert.fail
@@ -33,8 +35,34 @@ class SpaceTacticsE2eTest {
     @Before
     fun clearSave() {
         instrumentation = InstrumentationRegistry.getInstrumentation()
+        prepareScreen()
         val prefs = instrumentation.targetContext.getSharedPreferences(SAVE_PREFS, Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
+    }
+
+    /**
+     * Un émulateur sans interface démarre souvent écran verrouillé ; sans ce déverrouillage,
+     * la fenêtre de l'application n'obtient jamais le focus et Espresso échoue.
+     */
+    private fun prepareScreen() {
+        val device = UiDevice.getInstance(instrumentation)
+        if (!device.isScreenOn) {
+            device.wakeUp()
+            SystemClock.sleep(500)
+        }
+        runShell("locksettings set-disabled true")
+        runShell("wm dismiss-keyguard")
+        device.pressMenu()
+        SystemClock.sleep(500)
+    }
+
+    private fun runShell(command: String) {
+        try {
+            val descriptor = instrumentation.uiAutomation.executeShellCommand(command)
+            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
+        } catch (_: Exception) {
+            // Certains appareils refusent la commande ; le script CI déverrouille aussi l'écran.
+        }
     }
 
     @After

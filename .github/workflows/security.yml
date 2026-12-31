@@ -62,7 +62,7 @@ jobs:
           queries: security-extended
 
       - name: Compiler le projet pour l'analyse
-        run: ./gradlew :core:compileKotlin :app:assembleDebug --no-daemon --console=plain
+        run: ./gradlew :core:compileKotlin :app:assembleDebug --no-daemon --console=plain --no-build-cache --rerun-tasks
 
       - name: Analyser et publier les résultats SARIF
         uses: github/codeql-action/analyze@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
