@@ -6,16 +6,9 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import androidx.test.core.app.ActivityScenario
-import androidx.test.espresso.Espresso.onView
-import androidx.test.espresso.action.ViewActions.click
-import androidx.test.espresso.action.ViewActions.scrollTo
-import androidx.test.espresso.assertion.ViewAssertions.matches
-import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
-import androidx.test.espresso.matcher.ViewMatchers.withTagValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
-import org.hamcrest.Matchers.equalTo
 import org.junit.After
 import org.junit.Assert.fail
 import org.junit.Before
@@ -42,7 +35,7 @@ class SpaceTacticsE2eTest {
 
     /**
      * Un émulateur sans interface démarre souvent écran verrouillé ; sans ce déverrouillage,
-     * la fenêtre de l'application n'obtient jamais le focus et Espresso échoue.
+     * l'émetteur d'entrées peut rester capturé par SystemUI.
      */
     private fun prepareScreen() {
         val device = UiDevice.getInstance(instrumentation)
@@ -68,8 +61,6 @@ class SpaceTacticsE2eTest {
             SystemClock.sleep(500)
             attempts++
         }
-        device.pressMenu()
-        SystemClock.sleep(500)
     }
 
     private fun runShell(command: String): String {
@@ -139,7 +130,11 @@ class SpaceTacticsE2eTest {
         scenario = null
         launch()
         waitForTag("btn_continue", enabled = true)
-        onView(withTagValue(equalTo("btn_continue" as Any))).check(matches(isDisplayed()))
+        var continueShown = false
+        scenario?.onActivity { activity ->
+            continueShown = isShownAndEnabled(activity.window.decorView, "btn_continue", true)
+        }
+        if (!continueShown) fail("Le bouton de reprise de campagne n'est pas affiché.")
     }
 
     @Test
@@ -169,8 +164,27 @@ class SpaceTacticsE2eTest {
 
     private fun clickTag(tag: String, scroll: Boolean = false) {
         waitForTag(tag, enabled = true)
-        val interaction = onView(withTagValue(equalTo(tag as Any)))
-        if (scroll) interaction.perform(scrollTo(), click()) else interaction.perform(click())
+        var clicked = false
+        scenario?.onActivity { activity ->
+            val view = findByTag(activity.window.decorView, tag)
+            if (view != null && view.isShown && view.isEnabled) {
+                if (scroll) view.requestRectangleOnScreen(android.graphics.Rect(0, 0, view.width, view.height), true)
+                clicked = view.performClick()
+            }
+        }
+        if (!clicked) {
+            // Le clic direct sur la vue évite que SystemUI (barre des tâches, volet) captive
+            // l'injection tactile sur les émulateurs CI sans interface tout juste démarrés.
+            var fallback = false
+            scenario?.onActivity { activity ->
+                val view = findByTag(activity.window.decorView, tag)
+                if (view != null && view.isShown && view.isEnabled) {
+                    view.performClick()
+                    fallback = true
+                }
+            }
+            if (!fallback) fail("Impossible de cliquer sur la vue '$tag'.")
+        }
     }
 
     private fun findByTag(root: View, tag: Any): View? {

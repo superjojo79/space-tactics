@@ -5,6 +5,7 @@ set -eu
 
 adb wait-for-device
 adb shell svc power stayon true || true
+adb shell settings put system screen_off_timeout 2147483647 || true
 adb shell input keyevent KEYCODE_WAKEUP || true
 adb shell locksettings set-disabled true || true
 
@@ -41,7 +42,14 @@ if echo "$final_focus" | grep -q 'NotificationShade' || echo "$final_showing" | 
 fi
 
 adb shell settings put system accelerometer_rotation 0
-adb shell settings put system user_rotation 1
+adb shell wm user-rotation lock 1 || adb shell settings put system user_rotation 1
+for i in $(seq 1 20); do
+  rotation=$(adb shell dumpsys window displays | grep -m1 -o 'mRotation=[0-9]' || true)
+  if [ "$rotation" = "mRotation=1" ]; then
+    break
+  fi
+  sleep 1
+done
 sleep 2
 
 focus_before_tests=$(adb shell dumpsys window | grep -m1 'mCurrentFocus=' || true)
