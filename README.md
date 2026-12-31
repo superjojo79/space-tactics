@@ -4,15 +4,25 @@ Jeu Android de tactique au tour par tour en paysage, dans l'esprit de XCOM : cou
 
 L'univers est sombre et cohérent : l'humanité tient quelques colonies au bord du gouffre autour de l'Arche orbitale, l'Essaim du Voile pullule dans les ruches et la Légion Cendrée, faction humaine renégate, vend ses canons au plus offrant. Prenez la tête de l'Arche humaine, de l'Essaim du Voile ou de la Légion Cendrée : chaque faction a sa propre campagne de 8 opérations, ses 4 classes, son arbre de 10 technologies, sa doctrine et ses ressources de départ.
 
-Version 1.1.0 : 3 campagnes de 8 missions (24 opérations), 12 classes jouables, 30 technologies, 13 archétypes ennemis répartis sur 3 factions et sauvegarde JSON v2 avec migration automatique des sauvegardes v1.
-
 Interface intégralement en français, jeu hors-ligne, sans publicité, sans traqueur et sans aucune permission Android.
 
 ![Menu principal](docs/screenshots/menu.png)
 ![Bataille tactique](docs/screenshots/battle.png)
 
+## Résumé de la version 1.1.0
+
+Cette mise à jour transforme Space Tactics en trois campagnes distinctes dans un même univers sombre. Choisissez votre camp, développez votre base et imposez votre doctrine au système.
+
+- **Trois campagnes complètes** : Arche humaine, Essaim du Voile ou Légion Cendrée. Chacune propose 8 opérations, 4 classes jouables, 10 technologies, une base et un laboratoire à son nom, une doctrine propre et sa fin scénarisée.
+- **Trois façons de jouer** : l'Arche humaine est polyvalente et équilibrée. L'Essaim du Voile privilégie la science et le xénon : en Recrue et en Vétéran, il peut financer une technologie racine dès le départ. La Légion Cendrée accumule crédits et alliages, mais doit gagner une première mission avant sa première recherche. En Recrue, l'Arche humaine peut aussi financer sa technologie racine la moins chère immédiatement.
+- **De nouveaux adversaires** : les forces de l'Arche humaine peuvent désormais être combattues, avec cinq archétypes humains inédits. Les campagnes de l'Essaim et de la Légion vous opposent notamment à l'Ombre de l'Arche camouflée et au Goliath de l'Arche, un commandant lourd équipé de grenades.
+- **Un arsenal élargi** : 12 classes jouables, 30 technologies et 13 archétypes ennemis répartis sur 3 factions. Chaque escouade ne recrute que les classes de sa faction et ne recherche que ses propres technologies.
+- **Escarmouche enrichie** : choisissez l'Arche humaine, l'Essaim du Voile ou la Légion Cendrée comme faction ennemie.
+- **Sauvegardes conservées** : les parties de la version 1.0.0 sont converties automatiquement au chargement.
+
 ## Sommaire
 
+- [Résumé de la version 1.1.0](#résumé-de-la-version-110)
 - [Fonctionnalités](#fonctionnalités)
 - [Règles de bataille](#règles-de-bataille)
 - [Campagne, base et recherche](#campagne-base-et-recherche)
