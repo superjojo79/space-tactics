@@ -53,7 +53,9 @@ import com.spacetactics.core.campaign.Resources
 import com.spacetactics.core.generation.MissionGenerator
 import com.spacetactics.core.model.Biome
 import com.spacetactics.core.model.Difficulty
+import com.spacetactics.core.model.EnemyArchetype
 import com.spacetactics.core.model.EnemyDensity
+import com.spacetactics.core.model.EnemySpawn
 import com.spacetactics.core.model.Faction
 import com.spacetactics.core.model.GameMap
 import com.spacetactics.core.model.GeneratedMission
@@ -1487,13 +1489,74 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Réservé aux tests E2E : un extra d'Intent [EXTRA_E2E_SCENARIO] = [E2E_SCENARIO_EXTRACTION]
-     * ouvre directement une bataille EXTRACTION déterministe et réduite, sans toucher au
-     * parcours normal (campagne, escarmouche). Ignoré si l'APK n'est pas débogable.
+     * ou [E2E_SCENARIO_COMBAT] ouvre directement une bataille déterministe et réduite, sans
+     * toucher au parcours normal (campagne, escarmouche). Ignoré si l'APK n'est pas débogable.
      */
     private fun maybeLaunchE2eScenario() {
         if (!BuildConfig.DEBUG) return
-        if (intent?.getStringExtra(EXTRA_E2E_SCENARIO) != E2E_SCENARIO_EXTRACTION) return
-        launchExtractionE2eScenario()
+        when (intent?.getStringExtra(EXTRA_E2E_SCENARIO)) {
+            E2E_SCENARIO_EXTRACTION -> launchExtractionE2eScenario()
+            E2E_SCENARIO_COMBAT -> launchCombatE2eScenario()
+        }
+    }
+
+    /**
+     * Scénario E2E « combat » : carte 8×6 entièrement praticable, objectif ÉLIMINATION.
+     * - Sgt. Rook (ASSAULT) en (1,2) et Ombre 7 (SCOUT) en (1,4) ;
+     * - un unique hostile Larve du Voile (LARVA, 4 PV en difficulté Recrue) en (4,2),
+     *   sans couvert ni ligne de vue bloquée.
+     * Avec la graine fixe [E2E_SEED], le premier tir de Sgt. Rook depuis (2,2) touche
+     * (jet à 74 % de chances) et infligent au moins 4 dégâts : l'hostile est éliminé et la
+     * victoire ÉLIMINATION est déclarée. Le test E2E exerce la sélection d'unité par appui
+     * sur le plateau, le déplacement, le bouton TIRER puis le choix de la cible sur le Canvas.
+     */
+    private fun launchCombatE2eScenario() {
+        val width = 8
+        val height = 6
+        val map = GameMap(
+            width = width,
+            height = height,
+            tiles = MutableList(width * height) { Tile(TileType.FLOOR) },
+            biome = Biome.STATION,
+            seed = E2E_SEED
+        )
+        val request = MissionRequest(
+            seed = E2E_SEED,
+            biome = Biome.STATION,
+            objective = ObjectiveType.ELIMINATE,
+            difficulty = Difficulty.RECRUIT,
+            mapSize = MapSize.SMALL,
+            squadSize = 2,
+            enemyCount = 1,
+            density = EnemyDensity.LOW,
+            faction = Faction.VOID_SWARM
+        )
+        val mission = GeneratedMission(
+            request = request,
+            map = map,
+            playerSpawns = listOf(Pos(1, 2), Pos(1, 4)),
+            enemySpawns = listOf(EnemySpawn(archetype = EnemyArchetype.LARVA, pos = Pos(4, 2))),
+            objectives = emptyList(),
+            extractionZone = emptyList(),
+            surviveRounds = 6,
+            title = "Combat — scénario E2E",
+            briefing = ""
+        )
+        val squad = listOf(
+            UnitCatalog.playerUnit(UnitClass.ASSAULT, 1, "Sgt. Rook", level = 1, bonuses = SquadBonuses(), weaponTier = 1),
+            UnitCatalog.playerUnit(UnitClass.SCOUT, 2, "Ombre 7", level = 1, bonuses = SquadBonuses(), weaponTier = 1)
+        )
+        val screen = BattleScreen(
+            activity = this,
+            missionTitle = mission.title,
+            mission = mission,
+            squad = squad,
+            doctrine = SquadBonuses(),
+            onVictory = { showMainMenu() },
+            onDefeat = { showMainMenu() },
+            onAbandon = { showMainMenu() }
+        )
+        showBattle(screen)
     }
 
     /**
@@ -1634,6 +1697,7 @@ class MainActivity : ComponentActivity() {
         /** Extra d'Intent réservé aux tests instrumentés (voir [maybeLaunchE2eScenario]). */
         const val EXTRA_E2E_SCENARIO = "e2e_scenario"
         const val E2E_SCENARIO_EXTRACTION = "extraction"
+        const val E2E_SCENARIO_COMBAT = "combat"
         private const val E2E_SEED = 4L
     }
 }

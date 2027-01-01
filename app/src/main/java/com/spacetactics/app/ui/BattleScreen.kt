@@ -323,6 +323,7 @@ class BattleScreen(
         val nameRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         unitCard.addView(nameRow)
         unitName = activity.label("—", 14f, Palette.TEXT, bold = true, condensed = true).apply {
+            tag = "battle_unit_name"
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
