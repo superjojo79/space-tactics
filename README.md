@@ -356,7 +356,8 @@ Principes directeurs :
 - Le guide « TUTORIEL & LÉGENDE » est construit par `GuideUi.kt` et partagé entre l'écran du menu et l'aide en bataille.
 - L'état de bataille est une structure de données sérialisable et déterministe pour une graine donnée.
 - Le codec de sauvegarde est versionné (v2), valide la faction, les classes du roster et les technologies de la faction, borne les valeurs numériques et rejette les données corrompues sans planter ; une sauvegarde v1 sans faction est migrée automatiquement vers l'Arche humaine. Le champ optionnel `selectedSquad` (ids de roster ordonnés, max 4) est ignoré s'il manque, filtré et dédoublonné à la lecture.
-- La sauvegarde de bataille (`BattleSaveCodec`, version 1) sérialise entièrement `BattleState` dans `:app`, la position du RNG déterministe et le contexte de mission ; `:core` reste Kotlin/JVM pur et n'expose que `rngState()` et le constructeur `BattleEngine(state, restoredRngState)`.
+- La sauvegarde de bataille (`BattleSaveCodec`, version 1) sérialise entièrement `BattleState` dans `:app`, la position du RNG déterministe et le contexte de mission ; `:core` reste Kotlin/JVM pur et n'expose que `rngState()` et le constructeur `BattleEngine(state, restoredRngState, enemyActions)`.
+- `Unit` et `Objective` sont des entités mutables possédées par `BattleState` : `BattleEngine` les mute en place (y compris `kills`, `hp` et `destroyed`), sans copie/remplacement. Le cycle `core.battle` ↔ `core.ai` est coupé par l'interface `EnemyActionProvider` ; l'IA concrète est injectée via `EnemyAi.createEngine(...)` ou le paramètre `enemyActions`.
 - La densité de l'interface provient du `Context` appelant (`Context.roundedBg(...)`), jamais de `Resources.getSystem()`.
 
 Voir [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) et [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md) pour les détails.

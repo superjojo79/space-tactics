@@ -1,13 +1,16 @@
 package com.spacetactics.core.ai
 
 import com.spacetactics.core.battle.BattleEngine
+import com.spacetactics.core.battle.EnemyActionProvider
 import com.spacetactics.core.battle.MovePlan
 import com.spacetactics.core.model.AbilityType
 import com.spacetactics.core.model.ActionResult
 import com.spacetactics.core.model.EnemyArchetype
+import com.spacetactics.core.model.GeneratedMission
 import com.spacetactics.core.model.ObjectiveType
 import com.spacetactics.core.model.Phase
 import com.spacetactics.core.model.Pos
+import com.spacetactics.core.model.SquadBonuses
 import com.spacetactics.core.model.Team
 import com.spacetactics.core.model.TileType
 import com.spacetactics.core.model.Unit
@@ -25,11 +28,23 @@ import kotlin.math.min
  * l'unité avec 0 AP (ou morte). Elle n'utilise que l'API publique de [BattleEngine] et ne lit
  * jamais les positions des joueurs cachés situés à plus de 2 cases.
  */
-object EnemyAi {
+object EnemyAi : EnemyActionProvider {
 
     private const val FRAG_RANGE = 5
     private const val FRAG_DAMAGE = 4
     private const val EXPLOSIVE_PENALTY = 30.0
+
+    /**
+     * Point de composition : fabrique un moteur de bataille dont le tour ennemi est piloté
+     * par l'IA. `core.battle` ne pouvant pas référencer `core.ai`, c'est ici que le
+     * fournisseur concret est injecté.
+     */
+    fun createEngine(
+        mission: GeneratedMission,
+        squad: List<Unit>,
+        doctrine: SquadBonuses = SquadBonuses(),
+        seed: Long = mission.request.seed
+    ): BattleEngine = BattleEngine.create(mission, squad, doctrine, seed, enemyActions = this)
 
     private data class ShotChoice(val target: Unit, val chance: Int, val score: Double)
 
@@ -51,7 +66,7 @@ object EnemyAi {
         val score: Double
     )
 
-    fun takeAction(engine: BattleEngine, unit: Unit): ActionResult {
+    override fun takeAction(engine: BattleEngine, unit: Unit): ActionResult {
         return try {
             execute(engine, unit)
         } catch (e: Exception) {

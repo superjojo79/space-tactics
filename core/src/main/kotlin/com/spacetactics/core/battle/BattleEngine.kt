@@ -1,6 +1,5 @@
 package com.spacetactics.core.battle
 
-import com.spacetactics.core.ai.EnemyAi
 import com.spacetactics.core.model.AbilityType
 import com.spacetactics.core.model.ActionResult
 import com.spacetactics.core.model.DeterministicRng
@@ -47,13 +46,29 @@ data class ShotEvent(
 )
 
 /**
+ * Fournisseur d'actions ennemies, implémenté hors de `core.battle` pour éviter tout cycle
+ * de packages. Le moteur ne connaît que ce contrat ; l'IA concrète est injectée par
+ * l'appelant (fabrique ou constructeur).
+ */
+fun interface EnemyActionProvider {
+    fun takeAction(engine: BattleEngine, unit: Unit): ActionResult
+}
+
+/**
  * Moteur de combat tactique au tour par tour, déterministe.
  *
  * Règles de phase : les joueurs n'agissent qu'en phase PLAYER, les ennemis qu'en phase ENEMY
- * (via [EnemyAi]). Toute action invalide retourne [ActionResult] avec success = false sans
- * modifier l'état.
+ * (via [EnemyActionProvider]). Toute action invalide retourne [ActionResult] avec
+ * success = false sans modifier l'état.
+ *
+ * Modèle de mutation : les entités de [state] sont mutées en place derrière les méthodes
+ * du moteur ; les références détenues par les appelants restent donc à jour.
  */
-class BattleEngine(val state: BattleState, restoredRngState: Long? = null) {
+class BattleEngine(
+    val state: BattleState,
+    restoredRngState: Long? = null,
+    val enemyActions: EnemyActionProvider? = null
+) {
 
     private val pendingShots = ArrayDeque<ShotEvent>()
 
@@ -87,12 +102,18 @@ class BattleEngine(val state: BattleState, restoredRngState: Long? = null) {
         private const val MARK_ROUNDS = 2
         private const val RELAY_INTERACT_DAMAGE = 5
 
-        /** Construit une bataille à partir d'une mission générée. */
+        /**
+         * Construit une bataille à partir d'une mission générée.
+         *
+         * [enemyActions] reste optionnel : sans fournisseur, le tour ennemi ne peut pas être
+         * joué et [runNextEnemyAction] retourne null sans modifier l'état.
+         */
         fun create(
             mission: GeneratedMission,
             squad: List<Unit>,
             doctrine: SquadBonuses = SquadBonuses(),
-            seed: Long = mission.request.seed
+            seed: Long = mission.request.seed,
+            enemyActions: EnemyActionProvider? = null
         ): BattleEngine {
             val map = mission.map.copyMap()
             val objectives = mission.objectives.map { it.copy() }.toMutableList()
@@ -159,7 +180,7 @@ class BattleEngine(val state: BattleState, restoredRngState: Long? = null) {
                 log = initialLog,
                 resultReason = ""
             )
-            return BattleEngine(battleState)
+            return BattleEngine(battleState, enemyActions = enemyActions)
         }
     }
 
@@ -210,20 +231,18 @@ class BattleEngine(val state: BattleState, restoredRngState: Long? = null) {
         return null
     }
 
-    /** Met à jour les PV d'un objectif (champ immuable) en remplaçant sa copie dans la liste d'état. */
+    /** Met à jour en place les PV et la destruction d'un objectif de l'état. */
     private fun updateObjectiveHp(objective: Objective, newHp: Int) {
-        val idx = state.objectives.indexOfFirst { it.id == objective.id }
-        if (idx < 0) return
-        objective.destroyed = objective.destroyed || newHp <= 0
-        state.objectives[idx] = objective.copy(hp = max(0, newHp))
+        val target = state.objectives.firstOrNull { it.id == objective.id } ?: return
+        target.destroyed = target.destroyed || newHp <= 0
+        target.hp = max(0, newHp)
     }
 
+    /** Crédite des éliminations en place ; les références détenues par les appelants restent valides. */
     private fun addKills(unitId: Int, count: Int = 1) {
         if (count <= 0) return
-        val idx = state.units.indexOfFirst { it.id == unitId }
-        if (idx < 0) return
-        val u = state.units[idx]
-        state.units[idx] = u.copy(kills = u.kills + count)
+        val unit = state.units.firstOrNull { it.id == unitId } ?: return
+        unit.kills += count
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1037,6 +1056,12 @@ class BattleEngine(val state: BattleState, restoredRngState: Long? = null) {
         return state.units.firstOrNull { it.team == Team.ENEMY && it.alive && !it.acted }
     }
 
+    /**
+     * Joue l'action du prochain hostile via le fournisseur injecté.
+     *
+     * Sans [enemyActions], retourne null sans modifier l'état : le moteur de bataille ne
+     * connaît aucune IA concrète et ne peut donc pas faire agir les hostiles.
+     */
     fun runNextEnemyAction(): ActionResult? {
         if (state.phase != Phase.ENEMY) return null
         val enemy = nextEnemy()
@@ -1044,8 +1069,9 @@ class BattleEngine(val state: BattleState, restoredRngState: Long? = null) {
             finishEnemyTurn()
             return ActionResult.ok("Phase ennemi terminée")
         }
+        val provider = enemyActions ?: return null
         val result = try {
-            EnemyAi.takeAction(this, enemy)
+            provider.takeAction(this, enemy)
         } catch (e: Exception) {
             ActionResult.ko("Erreur de l'IA ennemie : ${e.message ?: e::class.simpleName}")
         }
