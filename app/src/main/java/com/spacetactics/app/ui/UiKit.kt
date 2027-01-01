@@ -73,14 +73,19 @@ fun Context.sp(value: Float): Float =
 fun withAlpha(color: Int, alpha: Int): Int =
     Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 
-fun roundedBg(
+/**
+ * Fond arrondi (éventuellement dégradé) calibré sur la densité du [Context] appelant.
+ * La densité provient toujours du contexte de l'activité appelante, ce qui respecte les
+ * surcharges de configuration (densité, écran, multi-fenêtres).
+ */
+fun Context.roundedBg(
     color: Int,
     radiusDp: Float,
     strokeColor: Int = Color.TRANSPARENT,
     strokeDp: Float = 1f,
     topColor: Int? = null
 ): GradientDrawable {
-    val density = android.content.res.Resources.getSystem().displayMetrics.density
+    val density = resources.displayMetrics.density
     fun px(value: Float): Int = (value * density + 0.5f).toInt()
     val drawable = GradientDrawable()
     drawable.shape = GradientDrawable.RECTANGLE
@@ -134,7 +139,7 @@ fun Context.hSpace(widthDp: Int): Space = Space(this).apply {
 fun Context.panel(radiusDp: Float = 12f, color: Int = Palette.PANEL, stroke: Int = Palette.BORDER): LinearLayout =
     LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = roundedBg(color, radiusDp, stroke)
+        background = this@panel.roundedBg(color, radiusDp, stroke)
         setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
     }
 
@@ -175,9 +180,9 @@ class HudButton(
         val c = context
         when (kind) {
             Kind.PRIMARY -> {
-                background = roundedBg(Palette.CYAN_DARK, 10f, Palette.CYAN, 1.2f, Palette.CYAN_DARK)
+                background = c.roundedBg(Palette.CYAN_DARK, 10f, Palette.CYAN, 1.2f, Palette.CYAN_DARK)
                 setTextColor(Palette.TEXT)
-                if (isEnabled) background = roundedBg(Palette.CYAN, 10f, Palette.CYAN, 1f, Color.rgb(120, 244, 247)).also {
+                if (isEnabled) background = c.roundedBg(Palette.CYAN, 10f, Palette.CYAN, 1f, Color.rgb(120, 244, 247)).also {
                     // Dégradé cyan sombre vers cyan lisible, texte foncé
                     it.colors = intArrayOf(Palette.CYAN, Color.rgb(40, 176, 190))
                     it.orientation = GradientDrawable.Orientation.TOP_BOTTOM
@@ -185,19 +190,19 @@ class HudButton(
                 setTextColor(Palette.BG_DEEP)
             }
             Kind.SECONDARY -> {
-                background = roundedBg(Palette.PANEL_LIGHT, 10f, Palette.BORDER, 1.2f)
+                background = c.roundedBg(Palette.PANEL_LIGHT, 10f, Palette.BORDER, 1.2f)
                 setTextColor(Palette.TEXT)
             }
             Kind.DANGER -> {
-                background = roundedBg(Color.rgb(58, 22, 27), 10f, Palette.RED, 1.2f)
+                background = c.roundedBg(Color.rgb(58, 22, 27), 10f, Palette.RED, 1.2f)
                 setTextColor(Color.rgb(255, 205, 205))
             }
             Kind.GHOST -> {
-                background = roundedBg(Color.TRANSPARENT, 10f, Palette.BORDER, 1f)
+                background = c.roundedBg(Color.TRANSPARENT, 10f, Palette.BORDER, 1f)
                 setTextColor(Palette.MUTED)
             }
             Kind.SELECTED -> {
-                background = roundedBg(Color.rgb(20, 58, 70), 10f, Palette.CYAN, 1.6f)
+                background = c.roundedBg(Color.rgb(20, 58, 70), 10f, Palette.CYAN, 1.6f)
                 setTextColor(Palette.CYAN)
             }
         }

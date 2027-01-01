@@ -1,6 +1,5 @@
 package com.spacetactics.app
 
-import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
@@ -24,6 +23,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.spacetactics.app.data.BattleKind
+import com.spacetactics.app.data.BattleSave
+import com.spacetactics.app.data.BattleStore
 import com.spacetactics.app.data.CampaignStore
 import com.spacetactics.app.ui.BattleScreen
 import com.spacetactics.app.ui.GuideContent
@@ -74,11 +76,19 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: CampaignStore
+    private lateinit var battleStore: BattleStore
     private var campaign: CampaignEngine? = null
     private var skirmishConfig = SkirmishConfig()
     private var lastSkirmishRequest: MissionRequest? = null
     private var activeBattle: BattleScreen? = null
+    private var activeBattleContext: BattleContext? = null
     private var currentBaseTab = BaseTab.OPERATIONS
+    private var currentScreen = AppScreen.MENU
+    private var campaignSetupFaction = Faction.HUMAN_ARCHIVE
+    private var campaignSetupDifficulty = Difficulty.VETERAN
+    private var campaignSetupSeed = ""
+    private var activeCampaignReport: CampaignReportData? = null
+    private var activeSkirmishReport: SkirmishReportData? = null
 
     private lateinit var screenHost: FrameLayout
     private lateinit var overlayHost: FrameLayout
@@ -89,6 +99,37 @@ class MainActivity : ComponentActivity() {
         RESEARCH("RECHERCHE", "tab_research"),
         SQUAD("ESCOUADE", "tab_squad")
     }
+
+    /** Écrans plein cadre mémorisés dans l'état d'instance (rotation, mort du processus). */
+    private enum class AppScreen {
+        MENU, GUIDE, CAMPAIGN_SETUP, BASE, BRIEFING, BATTLE, CAMPAIGN_REPORT, SKIRMISH_SETUP, SKIRMISH_REPORT
+    }
+
+    /**
+     * Contexte d'une bataille active, nécessaire pour reconstruire un instantané complet :
+     * origine (campagne ou escarmouche), titre, mission de campagne ou requête d'escarmouche.
+     * `null` pour les scénarios E2E : aucune sauvegarde n'est écrite ni restaurée.
+     */
+    private data class BattleContext(
+        val kind: BattleKind,
+        val missionTitle: String,
+        val campaignMissionIndex: Int? = null,
+        val skirmishRequest: MissionRequest? = null
+    )
+
+    private data class CampaignReportData(
+        val victory: Boolean,
+        val missionDefIndex: Int,
+        val statsText: String
+    )
+
+    private data class SkirmishReportData(
+        val victory: Boolean,
+        val request: MissionRequest?,
+        val reason: String,
+        val round: Int,
+        val statsText: String
+    )
 
     private data class SkirmishConfig(
         var objective: ObjectiveType = ObjectiveType.ELIMINATE,
@@ -110,6 +151,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         store = CampaignStore(this)
+        battleStore = BattleStore(this)
         store.load()?.let { campaign = CampaignEngine(it) }
 
         val root = FrameLayout(this)
@@ -141,8 +183,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         })
-        showMainMenu()
-        maybeLaunchE2eScenario()
+        // Les scénarios E2E ignorent et effacent toute sauvegarde de bataille parasite ;
+        // sinon on restaure l'état d'instance (écran, onglet, configuration) ou la bataille
+        // en cours, avant de retomber sur le menu principal.
+        if (hasE2eScenario()) {
+            battleStore.clear()
+            activeBattleContext = null
+            showMainMenu()
+            maybeLaunchE2eScenario()
+        } else if (!restoreInstanceOrBattle(savedInstanceState)) {
+            showMainMenu()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -157,9 +208,49 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        // Pause / arrière-plan : la bataille en cours et la campagne sont sauvegardées.
+        if (activeBattle != null) saveBattleSnapshot()
+        persistCampaign()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (activeBattle != null) saveBattleSnapshot()
+        outState.putString(KEY_SCREEN, currentScreen.name)
+        outState.putString(KEY_BASE_TAB, currentBaseTab.name)
+        outState.putString(KEY_SETUP_FACTION, campaignSetupFaction.name)
+        outState.putString(KEY_SETUP_DIFFICULTY, campaignSetupDifficulty.name)
+        outState.putString(KEY_SETUP_SEED, campaignSetupSeed)
+        outState.putString(KEY_SK_OBJECTIVE, skirmishConfig.objective.name)
+        outState.putString(KEY_SK_BIOME, skirmishConfig.biome.name)
+        outState.putString(KEY_SK_FACTION, skirmishConfig.faction.name)
+        outState.putString(KEY_SK_DIFFICULTY, skirmishConfig.difficulty.name)
+        outState.putInt(KEY_SK_SQUAD_SIZE, skirmishConfig.squadSize)
+        outState.putString(KEY_SK_MAP_SIZE, skirmishConfig.mapSize.name)
+        outState.putString(KEY_SK_DENSITY, skirmishConfig.density.name)
+        outState.putString(KEY_SK_SEED, skirmishConfig.seedText)
+        activeCampaignReport?.let { report ->
+            outState.putBoolean(KEY_CAMPAIGN_REPORT_PRESENT, true)
+            outState.putBoolean(KEY_CAMPAIGN_REPORT_VICTORY, report.victory)
+            outState.putInt(KEY_CAMPAIGN_REPORT_DEF, report.missionDefIndex)
+            outState.putString(KEY_CAMPAIGN_REPORT_STATS, report.statsText)
+        }
+        activeSkirmishReport?.let { report ->
+            outState.putBoolean(KEY_SK_REPORT_PRESENT, true)
+            outState.putBoolean(KEY_SK_REPORT_VICTORY, report.victory)
+            report.request?.let { putMissionRequest(outState, KEY_SK_REPORT_REQUEST, it) }
+            outState.putString(KEY_SK_REPORT_REASON, report.reason)
+            outState.putInt(KEY_SK_REPORT_ROUND, report.round)
+            outState.putString(KEY_SK_REPORT_STATS, report.statsText)
+        }
+    }
+
     override fun onDestroy() {
         activeBattle?.dispose()
         activeBattle = null
+        activeBattleContext = null
         super.onDestroy()
     }
 
@@ -167,25 +258,244 @@ class MainActivity : ComponentActivity() {
     // Infrastructure d'écrans
     // ---------------------------------------------------------------------
 
-    private fun setScreen(view: View) {
+    /**
+     * Change d'écran hors bataille : toute bataille active est abandonnée et sa sauvegarde
+     * de reprise est effacée (fin de bataille, retour au briefing, au menu ou rapport).
+     */
+    private fun setScreen(view: View, screen: AppScreen) {
         activeBattle?.dispose()
         activeBattle = null
+        activeBattleContext = null
+        battleStore.clear()
+        currentScreen = screen
+        if (screen != AppScreen.CAMPAIGN_REPORT) activeCampaignReport = null
+        if (screen != AppScreen.SKIRMISH_REPORT) activeSkirmishReport = null
         overlayHost.removeAllViews()
         screenHost.removeAllViews()
         screenHost.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    private fun showBattle(screen: BattleScreen) {
+    private fun showBattle(screen: BattleScreen, context: BattleContext?) {
         activeBattle?.dispose()
         overlayHost.removeAllViews()
         screenHost.removeAllViews()
         activeBattle = screen
+        activeBattleContext = context
+        currentScreen = AppScreen.BATTLE
+        activeCampaignReport = null
+        activeSkirmishReport = null
         screenHost.addView(screen.root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         screen.start()
+        // Point de sauvegarde initial : une bataille fraîchement lancée survit aussi à un kill.
+        saveBattleSnapshot()
     }
 
     private fun persistCampaign() {
         campaign?.let { store.save(it.state) }
+    }
+
+    // ---------------------------------------------------------------------
+    // Persistance de la bataille en cours
+    // ---------------------------------------------------------------------
+
+    /** Écrit un instantané complet de la bataille active ; sans contexte (E2E) ne fait rien. */
+    private fun saveBattleSnapshot(): Boolean {
+        val screen = activeBattle ?: return false
+        val context = activeBattleContext ?: return false
+        val state = screen.engine.state
+        val save = BattleSave(
+            kind = context.kind,
+            missionTitle = context.missionTitle,
+            campaignMissionIndex = context.campaignMissionIndex,
+            skirmishRequest = context.skirmishRequest,
+            battleState = state,
+            rngState = screen.engine.rngState(),
+            selectedUnitId = screen.selectedUnit()
+        )
+        return runCatching { battleStore.save(save) }.isSuccess
+    }
+
+    /**
+     * Tente de restaurer une bataille sauvegardée. Retourne false (et efface l'instantané)
+     * si celui-ci est corrompu, d'une version inconnue, ou ne correspond plus à la campagne
+     * courante. Si la restauration réussit, l'écran de bataille reprend exactement au tour,
+     * à la phase et à la position du générateur aléatoire sauvegardés.
+     */
+    private fun restoreBattleFromSave(): Boolean {
+        val saved = runCatching { battleStore.load() }.getOrNull() ?: return false
+        return when (saved.kind) {
+            BattleKind.CAMPAIGN -> {
+                val engine = campaign
+                val def = engine?.currentMission()
+                if (engine == null || def == null || saved.campaignMissionIndex != engine.state.missionIndex) {
+                    battleStore.clear()
+                    false
+                } else {
+                    val screen = buildCampaignBattleScreen(
+                        engine = engine,
+                        def = def,
+                        mission = saved.battleState.mission,
+                        squad = emptyList(),
+                        restored = saved
+                    )
+                    showBattle(
+                        screen,
+                        BattleContext(
+                            kind = BattleKind.CAMPAIGN,
+                            missionTitle = def.title,
+                            campaignMissionIndex = saved.campaignMissionIndex
+                        )
+                    )
+                    toast("Bataille en cours restaurée.")
+                    true
+                }
+            }
+            BattleKind.SKIRMISH -> {
+                val request = saved.skirmishRequest
+                if (request == null) {
+                    battleStore.clear()
+                    false
+                } else {
+                    lastSkirmishRequest = request
+                    val screen = buildSkirmishBattleScreen(
+                        request = request,
+                        mission = saved.battleState.mission,
+                        squad = emptyList(),
+                        restored = saved
+                    )
+                    showBattle(
+                        screen,
+                        BattleContext(
+                            kind = BattleKind.SKIRMISH,
+                            missionTitle = skirmishTitle(request),
+                            skirmishRequest = request
+                        )
+                    )
+                    toast("Bataille en cours restaurée.")
+                    true
+                }
+            }
+        }
+    }
+
+    private fun hasE2eScenario(): Boolean =
+        BuildConfig.DEBUG && !intent?.getStringExtra(EXTRA_E2E_SCENARIO).isNullOrBlank()
+
+    /**
+     * Restaure l'écran et les données d'instance (rotation ou mort du processus), ou la
+     * bataille en cours. Retourne true si un écran a été restauré, false pour laisser
+     * l'appelant afficher le menu principal.
+     */
+    private fun restoreInstanceOrBattle(savedInstanceState: Bundle?): Boolean {
+        if (savedInstanceState != null) {
+            restoreUiState(savedInstanceState)
+            when (currentScreen) {
+                AppScreen.BATTLE -> {
+                    if (restoreBattleFromSave()) return true
+                    return fallbackAfterBattleRestoreFailure()
+                }
+                AppScreen.MENU -> { showMainMenu(); return true }
+                AppScreen.GUIDE -> { showGuide(); return true }
+                AppScreen.CAMPAIGN_SETUP -> { showCampaignSetup(); return true }
+                AppScreen.BASE -> if (campaign != null) { showBase(currentBaseTab); return true }
+                AppScreen.BRIEFING -> if (campaign?.currentMission() != null) { showBriefing(); return true }
+                AppScreen.CAMPAIGN_REPORT -> {
+                    val report = activeCampaignReport
+                    if (report != null && campaign != null) {
+                        renderCampaignReport(report)
+                        return true
+                    }
+                    if (campaign?.currentMission() != null) { showBriefing(); return true }
+                }
+                AppScreen.SKIRMISH_SETUP -> { showSkirmishSetup(); return true }
+                AppScreen.SKIRMISH_REPORT -> {
+                    val report = activeSkirmishReport
+                    if (report != null) {
+                        renderSkirmishReport(report)
+                        return true
+                    }
+                    showSkirmishSetup()
+                    return true
+                }
+            }
+            return fallbackAfterBattleRestoreFailure()
+        }
+        return restoreBattleFromSave()
+    }
+
+    private fun fallbackAfterBattleRestoreFailure(): Boolean {
+        val engine = campaign
+        if (engine == null) return false
+        if (engine.currentMission() != null) showBriefing() else showBase(BaseTab.OPERATIONS)
+        return true
+    }
+
+    private fun restoreUiState(outState: Bundle) {
+        currentScreen = enumOrDefault(outState.getString(KEY_SCREEN), AppScreen.MENU)
+        currentBaseTab = enumOrDefault(outState.getString(KEY_BASE_TAB), BaseTab.OPERATIONS)
+        campaignSetupFaction = enumOrDefault(outState.getString(KEY_SETUP_FACTION), Faction.HUMAN_ARCHIVE)
+        campaignSetupDifficulty = enumOrDefault(outState.getString(KEY_SETUP_DIFFICULTY), Difficulty.VETERAN)
+        campaignSetupSeed = outState.getString(KEY_SETUP_SEED, "") ?: ""
+        skirmishConfig = SkirmishConfig(
+            objective = enumOrDefault(outState.getString(KEY_SK_OBJECTIVE), ObjectiveType.ELIMINATE),
+            biome = enumOrDefault(outState.getString(KEY_SK_BIOME), Biome.STATION),
+            faction = enumOrDefault(outState.getString(KEY_SK_FACTION), Faction.VOID_SWARM),
+            difficulty = enumOrDefault(outState.getString(KEY_SK_DIFFICULTY), Difficulty.VETERAN),
+            squadSize = outState.getInt(KEY_SK_SQUAD_SIZE, 4).coerceIn(2, 4),
+            mapSize = enumOrDefault(outState.getString(KEY_SK_MAP_SIZE), MapSize.MEDIUM),
+            density = enumOrDefault(outState.getString(KEY_SK_DENSITY), EnemyDensity.NORMAL),
+            seedText = outState.getString(KEY_SK_SEED, "") ?: ""
+        )
+        activeCampaignReport = if (outState.getBoolean(KEY_CAMPAIGN_REPORT_PRESENT, false)) {
+            CampaignReportData(
+                victory = outState.getBoolean(KEY_CAMPAIGN_REPORT_VICTORY, false),
+                missionDefIndex = outState.getInt(KEY_CAMPAIGN_REPORT_DEF, 0),
+                statsText = outState.getString(KEY_CAMPAIGN_REPORT_STATS, "") ?: ""
+            )
+        } else null
+        activeSkirmishReport = if (outState.getBoolean(KEY_SK_REPORT_PRESENT, false)) {
+            SkirmishReportData(
+                victory = outState.getBoolean(KEY_SK_REPORT_VICTORY, false),
+                request = readMissionRequest(outState, KEY_SK_REPORT_REQUEST),
+                reason = outState.getString(KEY_SK_REPORT_REASON, "") ?: "",
+                round = outState.getInt(KEY_SK_REPORT_ROUND, 1).coerceAtLeast(1),
+                statsText = outState.getString(KEY_SK_REPORT_STATS, "") ?: ""
+            )
+        } else null
+    }
+
+    private inline fun <reified T : Enum<T>> enumOrDefault(name: String?, default: T): T =
+        runCatching { enumValueOf<T>(name ?: "") }.getOrDefault(default)
+
+    private fun putMissionRequest(outState: Bundle, prefix: String, request: MissionRequest) {
+        outState.putLong(prefix + "_seed", request.seed)
+        outState.putString(prefix + "_biome", request.biome.name)
+        outState.putString(prefix + "_objective", request.objective.name)
+        outState.putString(prefix + "_difficulty", request.difficulty.name)
+        outState.putString(prefix + "_mapSize", request.mapSize.name)
+        outState.putInt(prefix + "_squadSize", request.squadSize)
+        outState.putInt(prefix + "_enemyCount", request.enemyCount ?: -1)
+        outState.putString(prefix + "_density", request.density.name)
+        outState.putString(prefix + "_faction", request.faction.name)
+        outState.putInt(prefix + "_campaignMission", request.campaignMission ?: -1)
+    }
+
+    private fun readMissionRequest(outState: Bundle, prefix: String): MissionRequest? {
+        if (!outState.containsKey(prefix + "_seed")) return null
+        val enemyCount = outState.getInt(prefix + "_enemyCount", -1)
+        val campaignMission = outState.getInt(prefix + "_campaignMission", -1)
+        return MissionRequest(
+            seed = outState.getLong(prefix + "_seed", 0L),
+            biome = enumOrDefault(outState.getString(prefix + "_biome"), Biome.STATION),
+            objective = enumOrDefault(outState.getString(prefix + "_objective"), ObjectiveType.ELIMINATE),
+            difficulty = enumOrDefault(outState.getString(prefix + "_difficulty"), Difficulty.VETERAN),
+            mapSize = enumOrDefault(outState.getString(prefix + "_mapSize"), MapSize.MEDIUM),
+            squadSize = outState.getInt(prefix + "_squadSize", 4).coerceIn(2, 4),
+            enemyCount = if (enemyCount >= 0) enemyCount else null,
+            density = enumOrDefault(outState.getString(prefix + "_density"), EnemyDensity.NORMAL),
+            faction = enumOrDefault(outState.getString(prefix + "_faction"), Faction.VOID_SWARM),
+            campaignMission = if (campaignMission >= 0) campaignMission else null
+        )
     }
 
     private fun toast(message: String) {
@@ -327,6 +637,8 @@ class MainActivity : ComponentActivity() {
                     "EFFACER"
                 ) {
                     store.clear()
+                    battleStore.clear()
+                    activeBattleContext = null
                     campaign = null
                     showMainMenu()
                 }
@@ -338,7 +650,7 @@ class MainActivity : ComponentActivity() {
         menu.addView(vSpace(5))
         menu.addView(label("Version ${BuildConfig.VERSION_NAME}  ·  Hors-ligne  ·  Aucune permission", 9f, Palette.DIM).apply { gravity = Gravity.CENTER })
 
-        setScreen(root)
+        setScreen(root, AppScreen.MENU)
     }
 
     // ---------------------------------------------------------------------
@@ -373,7 +685,7 @@ class MainActivity : ComponentActivity() {
         }
         scroll.addView(GuideContent.build(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setScreen(root)
+        setScreen(root, AppScreen.GUIDE)
     }
 
     // ---------------------------------------------------------------------
@@ -381,10 +693,6 @@ class MainActivity : ComponentActivity() {
     // ---------------------------------------------------------------------
 
     private fun showCampaignSetup() {
-        var selectedFaction = Faction.HUMAN_ARCHIVE
-        var selected = Difficulty.VETERAN
-        var seedText = ""
-
         fun render() {
             val root = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -413,7 +721,7 @@ class MainActivity : ComponentActivity() {
             val factionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             root.addView(factionRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             for (faction in Faction.values()) {
-                val isSelected = faction == selectedFaction
+                val isSelected = faction == campaignSetupFaction
                 val accent = factionAccent(faction)
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -428,7 +736,7 @@ class MainActivity : ComponentActivity() {
                     isFocusable = true
                     tag = "faction_${faction.name}"
                     setOnClickListener {
-                        selectedFaction = faction
+                        campaignSetupFaction = faction
                         render()
                     }
                 }
@@ -456,8 +764,8 @@ class MainActivity : ComponentActivity() {
             val diffRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             root.addView(diffRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             for (difficulty in Difficulty.values()) {
-                val isSelected = difficulty == selected
-                val accent = factionAccent(selectedFaction)
+                val isSelected = difficulty == campaignSetupDifficulty
+                val accent = factionAccent(campaignSetupFaction)
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     background = roundedBg(if (isSelected) Color.rgb(15, 40, 50) else Palette.PANEL, 12f, if (isSelected) accent else Palette.BORDER, if (isSelected) 1.8f else 1f)
@@ -466,7 +774,7 @@ class MainActivity : ComponentActivity() {
                     isFocusable = true
                     tag = "difficulty_${difficulty.name}"
                     setOnClickListener {
-                        selected = difficulty
+                        campaignSetupDifficulty = difficulty
                         render()
                     }
                 }
@@ -482,7 +790,7 @@ class MainActivity : ComponentActivity() {
                 card.addView(vSpace(2))
                 card.addView(label(desc, 10f, Palette.TEXT).apply { maxLines = 2; setLineSpacing(dp(1f).toFloat(), 1.02f) })
                 card.addView(vSpace(2))
-                val startRes = CampaignEngine.startingResources(selectedFaction, difficulty)
+                val startRes = CampaignEngine.startingResources(campaignSetupFaction, difficulty)
                 card.addView(label("Départ : ${startRes.credits} CR · ${startRes.alloys} AL · ${startRes.xenon} XE · ${startRes.science} SC", 9.2f, Palette.AMBER, bold = true, mono = true).apply {
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
@@ -497,20 +805,20 @@ class MainActivity : ComponentActivity() {
             root.addView(seedRow)
             seedRow.addView(label("GRAINE DE CAMPAGNE", 10f, Palette.MUTED, bold = true, letterSpacing = 0.07f))
             seedRow.addView(hSpace(8))
-            val edit = seedEditText(seedText, { seedText = it.filter { ch -> ch.isDigit() } }, "campaign_seed")
+            val edit = seedEditText(campaignSetupSeed, { campaignSetupSeed = it.filter { ch -> ch.isDigit() } }, "campaign_seed")
             seedRow.addView(edit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             seedRow.addView(hSpace(8))
             seedRow.addView(label("Vide = aléatoire. Une graine fixe rejoue la même guerre.", 9.5f, Palette.DIM))
             root.addView(vSpace(5))
 
-            val launchLabel = when (selectedFaction) {
+            val launchLabel = when (campaignSetupFaction) {
                 Faction.HUMAN_ARCHIVE -> "FONDER L'ARCHE ET LANCER LA CAMPAGNE"
                 Faction.VOID_SWARM -> "ÉVEILLER LA RUCHE ET LANCER LA CAMPAGNE"
                 Faction.CINDER_LEGION -> "SIGNER LE CONTRAT ET LANCER LA CAMPAGNE"
             }
             val launch = HudButton(this, launchLabel, HudButton.Kind.PRIMARY) {
-                val seed = seedText.toLongOrNull() ?: ((System.nanoTime() and 0x7FFFFFFFL) xor (System.currentTimeMillis() shl 7))
-                val start = { createNewCampaign(seed, selected, selectedFaction) }
+                val seed = campaignSetupSeed.toLongOrNull() ?: ((System.nanoTime() and 0x7FFFFFFFL) xor (System.currentTimeMillis() shl 7))
+                val start = { createNewCampaign(seed, campaignSetupDifficulty, campaignSetupFaction) }
                 if (store.load() != null) {
                     confirmDialog("ÉCRASER LA CAMPAGNE ACTUELLE ?", "La sauvegarde existante sera remplacée par cette nouvelle expédition.", "ÉCRASER ET LANCER") { start() }
                 } else start()
@@ -519,7 +827,7 @@ class MainActivity : ComponentActivity() {
                 minimumHeight = dp(40f)
             }
             root.addView(launch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            setScreen(root)
+            setScreen(root, AppScreen.CAMPAIGN_SETUP)
         }
         render()
     }
@@ -534,6 +842,9 @@ class MainActivity : ComponentActivity() {
         val engine = CampaignEngine()
         engine.newCampaign(seed, difficulty, faction)
         campaign = engine
+        // Une nouvelle campagne ne doit jamais reprendre une bataille de l'ancienne.
+        battleStore.clear()
+        activeBattleContext = null
         persistCampaign()
         currentBaseTab = BaseTab.OPERATIONS
         showBase(BaseTab.OPERATIONS)
@@ -597,7 +908,7 @@ class MainActivity : ComponentActivity() {
             BaseTab.SQUAD -> buildSquadTab(engine)
         }
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setScreen(root)
+        setScreen(root, AppScreen.BASE)
     }
 
     private fun addResourceChip(parent: LinearLayout, code: String, value: Int, color: Int) {
@@ -968,7 +1279,15 @@ class MainActivity : ComponentActivity() {
         val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         content.addView(topRow)
         topRow.addView(label("EFFECTIF ${state.roster.size}/${engine.maxRoster()}  ·  ${state.faction.label.uppercase()}  ·  ÉQUIPEMENT MK ${UnitCatalog.romain(engine.equipmentTier())}", 11.5f, Palette.CYAN, bold = true, mono = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        topRow.addView(label("Les 4 meilleurs éléments sont déployés.", 10.5f, Palette.MUTED))
+        val selectedIds = engine.validSelectedSquad()
+        val deployed = engine.buildSquad()
+        val deployedIds = deployed.mapNotNull { it.rosterId }
+        val deployRank = deployedIds.withIndex().associate { it.value to it.index + 1 }
+        topRow.addView(label(
+            if (selectedIds.isEmpty()) "Sélection auto : les 4 meilleurs."
+            else "Sélection manuelle : ${selectedIds.size}/${CampaignEngine.MAX_SQUAD_SIZE}.",
+            10.5f, if (selectedIds.isEmpty()) Palette.MUTED else Palette.CYAN, bold = selectedIds.isNotEmpty()
+        ))
         content.addView(vSpace(6))
 
         val recruitCost = Resources(credits = UnitCatalog.RECRUIT_COST_CREDITS, alloys = UnitCatalog.RECRUIT_COST_ALLOYS)
@@ -977,8 +1296,8 @@ class MainActivity : ComponentActivity() {
         }
         recruitInfo.addView(label("RECRUTEMENT  ·  ${UnitCatalog.RECRUIT_COST_CREDITS} CR + ${UnitCatalog.RECRUIT_COST_ALLOYS} AL", 9.5f, Palette.AMBER, bold = true, letterSpacing = 0.06f))
         recruitInfo.addView(label(
-            "La recrue rejoint l'escouade au niveau 1. Seuls les 4 meilleurs éléments (niveau puis XP) partent en mission. " +
-                "La Caserne augmente l'effectif maximal : niveau 2 → 6 places, niveau 3 → 8 places.",
+            "La recrue rejoint l'escouade au niveau 1. Par défaut, les 4 meilleurs éléments (niveau puis XP) partent en mission ; " +
+                "vous pouvez choisir jusqu'à ${CampaignEngine.MAX_SQUAD_SIZE} opérateurs plus bas. La Caserne augmente l'effectif : niveau 2 → 6 places, niveau 3 → 8 places.",
             10f, Palette.MUTED
         ).apply {
             setLineSpacing(dp(1f).toFloat(), 1.03f)
@@ -1039,7 +1358,57 @@ class MainActivity : ComponentActivity() {
             })
         }
         content.addView(vSpace(2))
-        content.addView(label("OPÉRATEURS  ·  LES 4 MEILLEURS SONT DÉPLOYÉS", 10f, Palette.MUTED, bold = true, letterSpacing = 0.09f).apply {
+
+        // Aperçu de l'escouade qui partira en mission, dans son ordre de déploiement.
+        val deployPanel = panel(10f, Palette.PANEL_LIGHT, if (selectedIds.isEmpty()) Palette.BORDER else Palette.CYAN_DARK).apply {
+            setPadding(dp(11f), dp(7f), dp(11f), dp(7f))
+        }
+        val deployHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        deployPanel.addView(deployHeader)
+        deployHeader.addView(label(
+            "ESCOUADE DÉPLOYÉE  ·  ${deployed.size}/${CampaignEngine.MAX_SQUAD_SIZE}",
+            9.5f, Palette.CYAN, bold = true, letterSpacing = 0.06f
+        ), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val autoBtn = HudButton(this, "SÉLECTION AUTO", HudButton.Kind.GHOST) {
+            val result = engine.clearSquadSelection()
+            if (result.success) persistCampaign()
+            toast(result.message)
+            showBase(BaseTab.SQUAD)
+        }.apply {
+            tag = "btn_squad_select_auto"
+            isEnabled = selectedIds.isNotEmpty()
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            minimumHeight = dp(28f)
+            setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
+        }
+        deployHeader.addView(autoBtn)
+        deployPanel.addView(vSpace(3))
+        if (deployed.isEmpty()) {
+            deployPanel.addView(label("Aucun opérateur déployable : recrutez avant de partir.", 10f, Palette.RED, bold = true))
+        } else {
+            deployPanel.addView(label(
+                deployed.mapIndexed { index, u ->
+                    "${index + 1}. ${u.name} (${u.cls?.label ?: "?"}, niv. ${u.level})"
+                }.joinToString("   ·   "),
+                10f, Palette.TEXT, mono = true
+            ).apply {
+                setLineSpacing(dp(1f).toFloat(), 1.04f)
+            })
+            val completion = deployedIds.count { it !in selectedIds }
+            val modeText = when {
+                selectedIds.isEmpty() -> "Sélection automatique : les meilleurs éléments disponibles partent en mission."
+                completion > 0 -> "Sélection manuelle (${selectedIds.size}/${CampaignEngine.MAX_SQUAD_SIZE}) complétée automatiquement par les meilleurs restants."
+                else -> "Sélection manuelle (${selectedIds.size}/${CampaignEngine.MAX_SQUAD_SIZE}) : l'ordre affiché est l'ordre de déploiement."
+            }
+            deployPanel.addView(label(modeText, 9.5f, Palette.MUTED).apply {
+                setLineSpacing(dp(1f).toFloat(), 1.03f)
+            })
+        }
+        content.addView(deployPanel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(7f)
+        })
+
+        content.addView(label("OPÉRATEURS  ·  CHOISISSEZ JUSQU'À ${CampaignEngine.MAX_SQUAD_SIZE} OPÉRATEURS DÉPLOYÉS", 10f, Palette.MUTED, bold = true, letterSpacing = 0.09f).apply {
             setPadding(dp(2f), 0, 0, dp(4f))
         })
 
@@ -1048,11 +1417,14 @@ class MainActivity : ComponentActivity() {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             for (index in pair.indices) {
                 val unit = pair[index]
-                row.addView(buildRosterCard(engine, unit, state), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                    if (index > 0) marginStart = dp(8f)
-                })
+                row.addView(
+                    buildRosterCard(engine, unit, state, unit.id in selectedIds, deployRank[unit.id]),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                        if (index > 0) marginStart = dp(8f)
+                    }
+                )
             }
-            if (pair.size == 1) row.addView(Space(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(8f) })
+            if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(8f) })
             content.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f) })
         }
         if (state.roster.isEmpty()) {
@@ -1060,8 +1432,6 @@ class MainActivity : ComponentActivity() {
         }
         return scroll
     }
-
-    private inner class Space(activity: Activity) : View(activity)
 
     private fun buildClassPreview(engine: CampaignEngine, cls: UnitClass): View {
         val unit = UnitCatalog.playerUnit(cls, 1, "Aperçu", 1, engine.doctrine(), engine.equipmentTier())
@@ -1095,13 +1465,28 @@ class MainActivity : ComponentActivity() {
     private fun buildRosterCard(
         engine: CampaignEngine,
         unit: com.spacetactics.core.campaign.RosterUnit,
-        state: CampaignState
+        state: CampaignState,
+        isExplicitlySelected: Boolean,
+        deploymentRank: Int?
     ): View {
-        val card = panel(12f, Palette.PANEL, Palette.BORDER).apply { setPadding(dp(13f), dp(9f), dp(13f), dp(9f)) }
+        val isDeployed = deploymentRank != null
+        val border = when {
+            isExplicitlySelected -> Palette.CYAN
+            isDeployed -> Palette.CYAN_DARK
+            else -> Palette.BORDER
+        }
+        val card = panel(12f, Palette.PANEL, border).apply { setPadding(dp(13f), dp(9f), dp(13f), dp(9f)) }
         val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         card.addView(titleRow)
         titleRow.addView(heading(unit.name.uppercase(), 15f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val color = classAccent(unit.cls)
+        if (isDeployed) {
+            titleRow.addView(label(
+                if (isExplicitlySelected) "◆ DÉPLOYÉ #$deploymentRank" else "DÉPLOYÉ #$deploymentRank (AUTO)",
+                8.5f, Palette.CYAN, bold = true, letterSpacing = 0.03f
+            ))
+            titleRow.addView(hSpace(5))
+        }
         titleRow.addView(label("NIV. ${unit.level}", 11f, color, bold = true, mono = true))
         card.addView(label("${unit.cls.label}  ·  ${unit.kills} élimination(s)", 11f, color, bold = true))
         val nextXp = UnitCatalog.xpForLevel(unit.level + 1)
@@ -1112,6 +1497,29 @@ class MainActivity : ComponentActivity() {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
+        card.addView(vSpace(6))
+        val selectLabel = when {
+            isExplicitlySelected -> "◆ SÉLECTIONNÉ  ·  RETIRER"
+            isDeployed -> "DÉPLOYÉ (AUTO)  ·  CHOISIR POUR LA MISSION"
+            else -> "SÉLECTIONNER POUR LA MISSION"
+        }
+        val selectBtn = HudButton(
+            this,
+            selectLabel,
+            if (isExplicitlySelected) HudButton.Kind.SELECTED else if (isDeployed) HudButton.Kind.SECONDARY else HudButton.Kind.GHOST
+        ) {
+            // Toute la règle (roster, plafond de 4, ordre) vit dans :core ; l'UI ne fait qu'afficher.
+            val result = engine.toggleSquadSelection(unit.id)
+            if (result.success) persistCampaign()
+            toast(result.message)
+            showBase(BaseTab.SQUAD)
+        }.apply {
+            tag = "btn_squad_select_${unit.id}"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            minimumHeight = dp(30f)
+            setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
+        }
+        card.addView(selectBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         return card
     }
 
@@ -1199,9 +1607,9 @@ class MainActivity : ComponentActivity() {
         }
         right.addView(launch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(vSpace(7))
-        val footer = label("La campagne est sauvegardée automatiquement après chaque bataille. En cas de défaite, l'escouade est conservée pour un nouvel assaut.", 10f, Palette.DIM).apply { gravity = Gravity.CENTER }
+        val footer = label("La campagne est sauvegardée automatiquement après chaque bataille. La bataille en cours est sauvegardée et reprend au même tour si l'application est fermée. En cas de défaite, l'escouade est conservée pour un nouvel assaut.", 10f, Palette.DIM).apply { gravity = Gravity.CENTER }
         root.addView(footer)
-        setScreen(root)
+        setScreen(root, AppScreen.BRIEFING)
     }
 
     private fun tacticalTip(type: ObjectiveType, faction: Faction): String {
@@ -1228,6 +1636,40 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Construit l'écran de bataille de campagne. Utilisé pour un lancement neuf (squad
+     * fournie) comme pour une restauration depuis un instantané (restored non nul : l'état
+     * complet, le RNG et l'unité sélectionnée viennent de la sauvegarde, squad est ignorée).
+     */
+    private fun buildCampaignBattleScreen(
+        engine: CampaignEngine,
+        def: CampaignMissionDef,
+        mission: GeneratedMission,
+        squad: List<com.spacetactics.core.model.Unit>,
+        restored: BattleSave? = null
+    ): BattleScreen = BattleScreen(
+        activity = this,
+        missionTitle = def.title,
+        mission = mission,
+        squad = squad,
+        doctrine = engine.doctrine(),
+        onVictory = { battle ->
+            val result = engine.completeMission(battle.reports())
+            if (result.success) persistCampaign() else toast(result.message)
+            showCampaignReport(true, battle, def)
+        },
+        onDefeat = { battle ->
+            val result = engine.failMission()
+            if (result.success) persistCampaign() else toast(result.message)
+            showCampaignReport(false, battle, def)
+        },
+        onAbandon = { showBriefing() },
+        restoredState = restored?.battleState,
+        restoredRngState = restored?.rngState,
+        restoredSelectedUnitId = restored?.selectedUnitId,
+        onStateChanged = { saveBattleSnapshot() }
+    )
+
     private fun launchCampaignBattle() {
         val engine = campaign ?: return
         val def = engine.currentMission() ?: return
@@ -1238,30 +1680,40 @@ class MainActivity : ComponentActivity() {
             toast("Aucun opérateur disponible.")
             return
         }
-        val screen = BattleScreen(
-            activity = this,
-            missionTitle = def.title,
-            mission = mission,
-            squad = squad,
-            doctrine = engine.doctrine(),
-            onVictory = { battle ->
-                val result = engine.completeMission(battle.reports())
-                if (result.success) persistCampaign() else toast(result.message)
-                showCampaignReport(true, battle, def)
-            },
-            onDefeat = { battle ->
-                val result = engine.failMission()
-                if (result.success) persistCampaign() else toast(result.message)
-                showCampaignReport(false, battle, def)
-            },
-            onAbandon = { showBriefing() }
+        val screen = buildCampaignBattleScreen(engine, def, mission, squad)
+        showBattle(
+            screen,
+            BattleContext(
+                kind = BattleKind.CAMPAIGN,
+                missionTitle = def.title,
+                campaignMissionIndex = engine.state.missionIndex
+            )
         )
-        showBattle(screen)
     }
 
     private fun showCampaignReport(victory: Boolean, battle: BattleEngine, def: CampaignMissionDef) {
+        val data = CampaignReportData(
+            victory = victory,
+            missionDefIndex = def.index,
+            statsText = reportStats(battle, victory)
+        )
+        activeCampaignReport = data
+        renderCampaignReport(data)
+    }
+
+    /**
+     * Affiche le rapport de mission de campagne à partir de données sérialisables, afin de
+     * pouvoir le restaurer après une recréation d'activité ou une mort du processus.
+     */
+    private fun renderCampaignReport(data: CampaignReportData) {
         val engine = campaign ?: run { showMainMenu(); return }
         val state = engine.state
+        val victory = data.victory
+        val def = CampaignContent.missionsFor(state.faction).getOrNull(data.missionDefIndex) ?: run {
+            showBase(BaseTab.OPERATIONS)
+            return
+        }
+        activeCampaignReport = data
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22f), dp(22f), dp(22f), dp(22f))
@@ -1285,7 +1737,7 @@ class MainActivity : ComponentActivity() {
         reportPanel.addView(vSpace(4))
         reportPanel.addView(label(state.lastReport, 12.5f, Palette.TEXT).apply { setLineSpacing(dp(2f).toFloat(), 1.08f) })
         reportPanel.addView(vSpace(8))
-        reportPanel.addView(label(reportStats(battle, victory), 11f, Palette.MUTED, mono = true).apply { setLineSpacing(dp(2f).toFloat(), 1.05f) })
+        reportPanel.addView(label(data.statsText, 11f, Palette.MUTED, mono = true).apply { setLineSpacing(dp(2f).toFloat(), 1.05f) })
 
         val actions = panel(14f, Palette.PANEL_LIGHT, Palette.BORDER).apply {
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
@@ -1322,7 +1774,7 @@ class MainActivity : ComponentActivity() {
             val base = HudButton(this, "RETOUR AU QG", HudButton.Kind.SECONDARY) { showBase(BaseTab.OPERATIONS) }.apply { tag = "btn_report_base" }
             actions.addView(base, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        setScreen(root)
+        setScreen(root, AppScreen.CAMPAIGN_REPORT)
     }
 
     private fun reportStats(battle: BattleEngine, victory: Boolean): String {
@@ -1459,8 +1911,31 @@ class MainActivity : ComponentActivity() {
         summary.addView(launch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(vSpace(7))
         root.addView(label("Astuce : les objectifs et la difficulté modifient le nombre d'hostiles. La graine permet de rejouer un terrain précis ou de le partager.", 10f, Palette.DIM))
-        setScreen(root)
+        setScreen(root, AppScreen.SKIRMISH_SETUP)
     }
+
+    private fun skirmishTitle(request: MissionRequest): String = "Escarmouche · ${request.objective.label}"
+
+    /** Construit l'écran de bataille libre, neuf (squad fournie) ou restauré (restored non nul). */
+    private fun buildSkirmishBattleScreen(
+        request: MissionRequest,
+        mission: GeneratedMission,
+        squad: List<com.spacetactics.core.model.Unit>,
+        restored: BattleSave? = null
+    ): BattleScreen = BattleScreen(
+        activity = this,
+        missionTitle = skirmishTitle(request),
+        mission = mission,
+        squad = squad,
+        doctrine = SquadBonuses(),
+        onVictory = { battle -> showSkirmishReport(true, battle) },
+        onDefeat = { battle -> showSkirmishReport(false, battle) },
+        onAbandon = { showSkirmishSetup() },
+        restoredState = restored?.battleState,
+        restoredRngState = restored?.rngState,
+        restoredSelectedUnitId = restored?.selectedUnitId,
+        onStateChanged = { saveBattleSnapshot() }
+    )
 
     private fun launchSkirmish(request: MissionRequest) {
         val mission = MissionGenerator.generate(request)
@@ -1470,17 +1945,15 @@ class MainActivity : ComponentActivity() {
         val squad = List(request.squadSize.coerceIn(2, 4)) { i ->
             UnitCatalog.playerUnit(classes[i], i + 1, names[i], level = 1, bonuses = SquadBonuses(), weaponTier = 1)
         }
-        val screen = BattleScreen(
-            activity = this,
-            missionTitle = "Escarmouche · ${mission.request.objective.label}",
-            mission = mission,
-            squad = squad,
-            doctrine = SquadBonuses(),
-            onVictory = { battle -> showSkirmishReport(true, battle) },
-            onDefeat = { battle -> showSkirmishReport(false, battle) },
-            onAbandon = { showSkirmishSetup() }
+        val screen = buildSkirmishBattleScreen(request, mission, squad)
+        showBattle(
+            screen,
+            BattleContext(
+                kind = BattleKind.SKIRMISH,
+                missionTitle = skirmishTitle(request),
+                skirmishRequest = request
+            )
         )
-        showBattle(screen)
     }
 
     // ---------------------------------------------------------------------
@@ -1556,7 +2029,8 @@ class MainActivity : ComponentActivity() {
             onDefeat = { showMainMenu() },
             onAbandon = { showMainMenu() }
         )
-        showBattle(screen)
+        // Contexte nul : le scénario E2E n'écrit jamais de sauvegarde de bataille.
+        showBattle(screen, null)
     }
 
     /**
@@ -1616,11 +2090,30 @@ class MainActivity : ComponentActivity() {
             onDefeat = { showMainMenu() },
             onAbandon = { showMainMenu() }
         )
-        showBattle(screen)
+        // Contexte nul : le scénario E2E n'écrit jamais de sauvegarde de bataille.
+        showBattle(screen, null)
     }
 
     private fun showSkirmishReport(victory: Boolean, battle: BattleEngine) {
-        val req = lastSkirmishRequest
+        val data = SkirmishReportData(
+            victory = victory,
+            request = lastSkirmishRequest,
+            reason = battle.state.resultReason.ifBlank {
+                if (victory) "Tous les objectifs sont remplis." else "L'escouade a été submergée."
+            },
+            round = battle.state.round,
+            statsText = reportStats(battle, victory)
+        )
+        activeSkirmishReport = data
+        renderSkirmishReport(data)
+    }
+
+    /** Affiche le rapport d'escarmouche depuis des données sérialisables (restaurables). */
+    private fun renderSkirmishReport(data: SkirmishReportData) {
+        val victory = data.victory
+        val req = data.request
+        lastSkirmishRequest = req
+        activeSkirmishReport = data
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22f), dp(22f), dp(22f), dp(22f))
@@ -1644,12 +2137,11 @@ class MainActivity : ComponentActivity() {
         row.addView(reportPanel)
         reportPanel.addView(label(if (victory) "OBJECTIF REMPLI" else "ESSAI À REPRENDRE", 9.5f, if (victory) Palette.GREEN else Palette.AMBER, bold = true, letterSpacing = 0.1f))
         reportPanel.addView(vSpace(4))
-        val reason = battle.state.resultReason.ifBlank { if (victory) "Tous les objectifs sont remplis." else "L'escouade a été submergée." }
-        reportPanel.addView(label(reason, 12.5f, Palette.TEXT))
+        reportPanel.addView(label(data.reason, 12.5f, Palette.TEXT))
         reportPanel.addView(vSpace(5))
-        reportPanel.addView(label("Tour ${battle.state.round}  ·  Graine ${req?.seed ?: "—"}", 11f, Palette.AMBER, bold = true, mono = true))
+        reportPanel.addView(label("Tour ${data.round}  ·  Graine ${req?.seed ?: "—"}", 11f, Palette.AMBER, bold = true, mono = true))
         reportPanel.addView(vSpace(8))
-        reportPanel.addView(label(reportStats(battle, victory), 11f, Palette.MUTED, mono = true).apply { setLineSpacing(dp(2f).toFloat(), 1.05f) })
+        reportPanel.addView(label(data.statsText, 11f, Palette.MUTED, mono = true).apply { setLineSpacing(dp(2f).toFloat(), 1.05f) })
 
         val actions = panel(14f, Palette.PANEL_LIGHT, Palette.BORDER).apply {
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
@@ -1674,7 +2166,7 @@ class MainActivity : ComponentActivity() {
         actions.addView(vSpace(5))
         val menu = HudButton(this, "MENU PRINCIPAL", HudButton.Kind.GHOST) { showMainMenu() }.apply { tag = "btn_skirmish_menu" }
         actions.addView(menu, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        setScreen(root)
+        setScreen(root, AppScreen.SKIRMISH_REPORT)
     }
 
     // ---------------------------------------------------------------------
@@ -1699,5 +2191,30 @@ class MainActivity : ComponentActivity() {
         const val E2E_SCENARIO_EXTRACTION = "extraction"
         const val E2E_SCENARIO_COMBAT = "combat"
         private const val E2E_SEED = 4L
+
+        // Clés de l'état d'instance (onSaveInstanceState / onCreate).
+        private const val KEY_SCREEN = "w5b_screen"
+        private const val KEY_BASE_TAB = "w5b_base_tab"
+        private const val KEY_SETUP_FACTION = "w5b_setup_faction"
+        private const val KEY_SETUP_DIFFICULTY = "w5b_setup_difficulty"
+        private const val KEY_SETUP_SEED = "w5b_setup_seed"
+        private const val KEY_SK_OBJECTIVE = "w5b_sk_objective"
+        private const val KEY_SK_BIOME = "w5b_sk_biome"
+        private const val KEY_SK_FACTION = "w5b_sk_faction"
+        private const val KEY_SK_DIFFICULTY = "w5b_sk_difficulty"
+        private const val KEY_SK_SQUAD_SIZE = "w5b_sk_squad_size"
+        private const val KEY_SK_MAP_SIZE = "w5b_sk_map_size"
+        private const val KEY_SK_DENSITY = "w5b_sk_density"
+        private const val KEY_SK_SEED = "w5b_sk_seed"
+        private const val KEY_CAMPAIGN_REPORT_PRESENT = "w5b_cr_present"
+        private const val KEY_CAMPAIGN_REPORT_VICTORY = "w5b_cr_victory"
+        private const val KEY_CAMPAIGN_REPORT_DEF = "w5b_cr_def"
+        private const val KEY_CAMPAIGN_REPORT_STATS = "w5b_cr_stats"
+        private const val KEY_SK_REPORT_PRESENT = "w5b_sr_present"
+        private const val KEY_SK_REPORT_VICTORY = "w5b_sr_victory"
+        private const val KEY_SK_REPORT_REQUEST = "w5b_sr_req"
+        private const val KEY_SK_REPORT_REASON = "w5b_sr_reason"
+        private const val KEY_SK_REPORT_ROUND = "w5b_sr_round"
+        private const val KEY_SK_REPORT_STATS = "w5b_sr_stats"
     }
 }

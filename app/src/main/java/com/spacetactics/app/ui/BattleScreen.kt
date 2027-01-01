@@ -18,6 +18,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import com.spacetactics.core.battle.BattleEngine
+import com.spacetactics.core.battle.BattleState
 import com.spacetactics.core.battle.ShotEvent
 import com.spacetactics.core.model.AbilityType
 import com.spacetactics.core.model.ActionResult
@@ -100,7 +101,7 @@ private class ActionTile(
             enabled -> withAlpha(accent, 135)
             else -> Color.rgb(27, 42, 56)
         }
-        background = roundedBg(fill, 9f, border, if (active) 1.7f else 1f)
+        background = context.roundedBg(fill, 9f, border, if (active) 1.7f else 1f)
         titleView.setTextColor(when {
             active -> accent
             enabled -> Palette.TEXT
@@ -134,9 +135,22 @@ class BattleScreen(
     doctrine: SquadBonuses,
     private val onVictory: (BattleEngine) -> Unit,
     private val onDefeat: (BattleEngine) -> Unit,
-    private val onAbandon: () -> Unit
+    private val onAbandon: () -> Unit,
+    restoredState: BattleState? = null,
+    restoredRngState: Long? = null,
+    restoredSelectedUnitId: Int? = null,
+    private val onStateChanged: (() -> Unit)? = null
 ) {
-    val engine: BattleEngine = BattleEngine.create(mission, squad, doctrine)
+    /**
+     * Moteur de la bataille : créé depuis la mission et l'escouade, ou restauré tel quel
+     * depuis un instantané persistant (état complet + position du générateur aléatoire).
+     */
+    val engine: BattleEngine = if (restoredState != null) {
+        BattleEngine(restoredState, restoredRngState)
+    } else {
+        BattleEngine.create(mission, squad, doctrine)
+    }
+    private val restored: Boolean = restoredState != null
     val root: FrameLayout = FrameLayout(activity)
     private val mapView = TacticalMapView(activity)
     private val handler = Handler(Looper.getMainLooper())
@@ -148,7 +162,9 @@ class BattleScreen(
     private enum class Mode { MOVE, TARGET, GRENADE, REPAIR, MARK }
 
     private var mode = Mode.MOVE
-    private var selectedUnitId: Int? = engine.state.units.firstOrNull { it.isPlayer && it.alive }?.id
+    private var selectedUnitId: Int? =
+        restoredSelectedUnitId?.takeIf { id -> engine.state.units.any { it.id == id && it.isPlayer && it.alive } }
+            ?: engine.state.units.firstOrNull { it.isPlayer && it.alive }?.id
     private var grenadeCenter: Pos? = null
 
     // Vues du panneau
@@ -183,7 +199,45 @@ class BattleScreen(
     }
 
     fun start() {
+        if (restored) {
+            // Reprise fidèle : on repart de la phase sauvegardée, en relançant la boucle
+            // ennemie interrompue ou en réaffichant directement le rapport d'un combat fini.
+            when (engine.state.phase) {
+                Phase.VICTORY -> {
+                    showMessage("Bataille restaurée — victoire obtenue, rapport disponible.", true)
+                    refresh()
+                    showOutcome(true)
+                    return
+                }
+                Phase.DEFEAT -> {
+                    showMessage("Bataille restaurée — défaite, rapport disponible.", true)
+                    refresh()
+                    showOutcome(false)
+                    return
+                }
+                Phase.ENEMY -> {
+                    showMessage("Bataille restaurée — tour ${engine.state.round}, phase ennemie en cours…", true)
+                    refresh()
+                    startEnemyLoop()
+                    return
+                }
+                Phase.PLAYER -> {
+                    showMessage("Bataille restaurée — tour ${engine.state.round}, à vous d'agir.", true)
+                    refresh()
+                    return
+                }
+            }
+        }
         showMessage("Tour 1 — à vous. Sélectionnez une unité et déplacez-vous de couvert en couvert.", true)
+    }
+
+    /** Identifiant de l'unité actuellement sélectionnée à l'écran, pour la sauvegarde. */
+    fun selectedUnit(): Int? = selectedUnitId
+
+    /** Signale à l'appelant que l'état de la bataille a changé et peut être sauvegardé. */
+    private fun notifyStateChanged() {
+        if (disposed) return
+        onStateChanged?.invoke()
     }
 
     fun dispose() {
@@ -223,7 +277,7 @@ class BattleScreen(
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(activity.dp(12f), activity.dp(6f), activity.dp(12f), activity.dp(6f))
-            background = roundedBg(Color.argb(226, 8, 13, 20), 9f, Palette.BORDER, 1f)
+            background = activity.roundedBg(Color.argb(226, 8, 13, 20), 9f, Palette.BORDER, 1f)
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 setMargins(activity.dp(16f), 0, activity.dp(16f), activity.dp(12f))
             }
@@ -243,7 +297,7 @@ class BattleScreen(
         val actionDock = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundedBg(Palette.PANEL, 0f, Palette.BORDER, 1f)
+            background = activity.roundedBg(Palette.PANEL, 0f, Palette.BORDER, 1f)
             setPadding(activity.dp(6f), activity.dp(6f), activity.dp(6f), activity.dp(7f))
         }
         mapColumn.addView(actionDock, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -265,7 +319,7 @@ class BattleScreen(
         // Panneau latéral
         val side = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg(Palette.PANEL, 0f, Palette.BORDER, 1f)
+            background = activity.roundedBg(Palette.PANEL, 0f, Palette.BORDER, 1f)
             setPadding(activity.dp(10f), activity.dp(9f), activity.dp(10f), activity.dp(8f))
         }
         horizontal.addView(side, LinearLayout.LayoutParams(activity.dp(286f), ViewGroup.LayoutParams.MATCH_PARENT))
@@ -297,7 +351,7 @@ class BattleScreen(
         phaseBadge = activity.label("À VOUS", 10f, Palette.CYAN, bold = true, condensed = true, letterSpacing = 0.06f).apply {
             tag = "battle_phase"
             gravity = Gravity.CENTER
-            background = roundedBg(Color.rgb(14, 44, 54), 7f, Palette.CYAN_DARK, 1f)
+            background = activity.roundedBg(Color.rgb(14, 44, 54), 7f, Palette.CYAN_DARK, 1f)
             setPadding(activity.dp(8f), activity.dp(3f), activity.dp(8f), activity.dp(3f))
         }
         statusRow.addView(phaseBadge)
@@ -443,22 +497,22 @@ class BattleScreen(
             Phase.PLAYER -> {
                 phaseBadge.text = "À VOUS"
                 phaseBadge.setTextColor(Palette.CYAN)
-                phaseBadge.background = roundedBg(Color.rgb(14, 44, 54), 7f, Palette.CYAN_DARK, 1f)
+                phaseBadge.background = activity.roundedBg(Color.rgb(14, 44, 54), 7f, Palette.CYAN_DARK, 1f)
             }
             Phase.ENEMY -> {
                 phaseBadge.text = "ENNEMI"
                 phaseBadge.setTextColor(Palette.RED)
-                phaseBadge.background = roundedBg(Color.rgb(60, 22, 27), 7f, Palette.RED, 1f)
+                phaseBadge.background = activity.roundedBg(Color.rgb(60, 22, 27), 7f, Palette.RED, 1f)
             }
             Phase.VICTORY -> {
                 phaseBadge.text = "VICTOIRE"
                 phaseBadge.setTextColor(Palette.GREEN)
-                phaseBadge.background = roundedBg(Color.rgb(18, 52, 36), 7f, Palette.GREEN, 1f)
+                phaseBadge.background = activity.roundedBg(Color.rgb(18, 52, 36), 7f, Palette.GREEN, 1f)
             }
             Phase.DEFEAT -> {
                 phaseBadge.text = "DÉFAITE"
                 phaseBadge.setTextColor(Palette.RED)
-                phaseBadge.background = roundedBg(Color.rgb(60, 22, 27), 7f, Palette.RED, 1f)
+                phaseBadge.background = activity.roundedBg(Color.rgb(60, 22, 27), 7f, Palette.RED, 1f)
             }
         }
 
@@ -957,6 +1011,8 @@ class BattleScreen(
 
     private fun afterActionResult(result: ActionResult) {
         if (result.message.isNotBlank()) showMessage(result.message, result.success)
+        // L'état du moteur est déjà à jour (même si l'animation du tir reste à jouer).
+        notifyStateChanged()
         val shots = engine.consumeShotEvents()
         val complete = {
             when {
@@ -984,6 +1040,7 @@ class BattleScreen(
         mode = Mode.MOVE
         grenadeCenter = null
         val result = engine.endPlayerTurn()
+        notifyStateChanged()
         if (engine.state.phase == Phase.ENEMY) {
             showMessage("Fin du tour ${engine.state.round}. L'ennemi passe à l'action…", true)
             refresh()
@@ -1006,6 +1063,9 @@ class BattleScreen(
                 }
                 val before = engine.state.log.size
                 val result = engine.runNextEnemyAction()
+                // Chaque pas ennemi est un point de sauvegarde : l'action est déjà résolue
+                // dans l'état, même si son animation reste à jouer.
+                notifyStateChanged()
                 if (result != null) {
                     showMessage(result.message.ifBlank { "L'ennemi agit…" }, true)
                 }
@@ -1065,7 +1125,7 @@ class BattleScreen(
     private fun showMessage(text: String, positive: Boolean) {
         messageBanner.text = text
         messageBanner.setTextColor(if (positive) Palette.TEXT else Palette.AMBER)
-        messageBanner.background = roundedBg(Color.argb(228, 8, 13, 20), 9f, if (positive) Palette.BORDER else Palette.AMBER, 1f)
+        messageBanner.background = activity.roundedBg(Color.argb(228, 8, 13, 20), 9f, if (positive) Palette.BORDER else Palette.AMBER, 1f)
         messageBanner.visibility = View.VISIBLE
     }
 

@@ -53,7 +53,7 @@ data class ShotEvent(
  * (via [EnemyAi]). Toute action invalide retourne [ActionResult] avec success = false sans
  * modifier l'état.
  */
-class BattleEngine(val state: BattleState) {
+class BattleEngine(val state: BattleState, restoredRngState: Long? = null) {
 
     private val pendingShots = ArrayDeque<ShotEvent>()
 
@@ -163,8 +163,17 @@ class BattleEngine(val state: BattleState) {
         }
     }
 
-    /** Générateur déterministe propre à la bataille (state.seed reste immuable). */
-    private val rng = DeterministicRng(state.seed xor RNG_SALT)
+    /**
+     * Générateur déterministe propre à la bataille (state.seed reste immuable).
+     * Lors d'une restauration, [restoredRngState] réinjecte la position exacte du générateur
+     * capturée par [rngState] pour que la suite de la bataille reste identique.
+     */
+    private val rng = DeterministicRng(state.seed xor RNG_SALT).also { generator ->
+        if (restoredRngState != null) generator.restoreState(restoredRngState)
+    }
+
+    /** Instantané de l'état du générateur, à persister avec [state]. */
+    fun rngState(): Long = rng.snapshotState()
 
     // ---------------------------------------------------------------------------------------------
     // Accès et journal

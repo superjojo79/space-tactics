@@ -54,7 +54,8 @@ val engine = BattleEngine.create(mission, squad, doctrine)
 - déplacement : `reachableTiles` (Dijkstra borné par le budget de PA et la mobilité), `moveUnit`, `endUnitTurn` ;
 - combat : `shoot`, `shootObjective`, `overwatch`, `hunker`, `hide`, `useAbility`, `interact`, `interactionTarget` (cible de piratage/sabotage à portée : terminal non piraté prioritaire, sinon relais actif ; sert de source unique au moteur et à l'interface) ;
 - tour ennemi : `endPlayerTurn`, `nextEnemy`, `runNextEnemyAction`, `resolveEnemyTurn` ;
-- environnement : `damageTile`, explosions en chaîne (rayon 2, profondeur maximale 10), propagation aux barils, unités et relais.
+- environnement : `damageTile`, explosions en chaîne (rayon 2, profondeur maximale 10), propagation aux barils, unités et relais ;
+- instantané/restauration : `BattleEngine(state, restoredRngState)` réinjecte la position exacte du générateur capturée par `rngState()` (délégant à `DeterministicRng.snapshotState()`/`restoreState()`), sans dépendance Android ni JSON. `BattleState` reste une donnée pure sérialisable par `:app`.
 
 Règles structurantes :
 
@@ -103,6 +104,7 @@ L'IA est encapsulée dans un `try/catch` de sécurité : une erreur inattendue r
 - La recherche et le recrutement refusent toute technologie ou classe étrangère. Les ressources de départ varient par faction et difficulté (`startingResources`).
 - `completeMission` distribue l'XP (25 par élimination + 40 par victoire), calcule les montées de niveau, retire les morts du roster, avance l'index de mission et crédite les récompenses modulées par les modules, la doctrine, la difficulté et la technologie de récompense de la faction.
 - `failMission` incrémente `failedAttempts`, conserve l'escouade et permet un nouvel assaut avec un hostile de moins et un nouveau terrain.
+- **Sélection de l'escouade déployée** : `CampaignState.selectedSquad: List<Long>` (ids de roster, liste ordonnée, au plus 4, vide = tri par défaut). `toggleSquadSelection(rosterId)` n'accepte que des ids présents dans le roster, plafonne à 4 et renvoie un nouvel état ; `clearSquadSelection()` revient à la sélection automatique. `buildSquad()` déploie les opérateurs sélectionnés valides dans l'ordre de sélection, puis complète avec les meilleurs restants (niveau, XP, éliminations, id) jusqu'à 4 ; sans sélection valide, il prend les 4 meilleurs. La sélection est conservée à travers recrutement, améliorations, recherche, fin de mission et défaite ; un id devenu inconnu (opérateur mort) est ignoré à la construction de l'escouade.
 - L'état complet est sérialisable en JSON (voir `CampaignCodec`).
 
 ## Module `:app`
@@ -114,7 +116,7 @@ Activité unique en `sensorLandscape`, plein écran immersif. Elle pilote une na
 - menu principal (continuer la campagne sauvegardée avec sa faction, nouvelle campagne, escarmouche, tutoriel & légende, effacer la sauvegarde) ;
 - guide « TUTORIEL & LÉGENDE » : `showGuide()` empile bouton retour `‹ MENU` et `ScrollView` construit par `GuideContent.build()` (`ui/GuideUi.kt`) ;
 - création de campagne compacte (choix parmi les 3 factions, 3 difficultés, graine optionnelle) ;
-- quartier général à 4 onglets : Opérations, Base, Recherche, Escouade, avec titres, localisation, arbre technologique et classes adaptés à la faction. Chaque onglet de gestion explique ses règles : panneau COMPRENDRE LES RESSOURCES et cartes de modules (niveau actuel, niveau suivant, coût, raison de blocage, libellé de bouton contextuel) dans Base ; panneau COMMENT RECHERCHER et ligne de statut par technologie dans Recherche ; panneau RECRUTEMENT, rôle des classes recrutables et fiches d'opérateurs dans Escouade ;
+- quartier général à 4 onglets : Opérations, Base, Recherche, Escouade, avec titres, localisation, arbre technologique et classes adaptés à la faction. Chaque onglet de gestion explique ses règles : panneau COMPRENDRE LES RESSOURCES et cartes de modules (niveau actuel, niveau suivant, coût, raison de blocage, libellé de bouton contextuel) dans Base ; panneau COMMENT RECHERCHER et ligne de statut par technologie dans Recherche ; panneau RECRUTEMENT, rôle des classes recrutables et fiches d'opérateurs dans Escouade. L'onglet Escouade présente l'escouade qui sera déployée (ordre et complétion éventuelle), un bouton `btn_squad_select_auto` pour revenir à la sélection automatique et, sur chaque fiche opérateur, un bouton de sélection `btn_squad_select_<rosterId>` (état sélectionné/déployé/auto distinct, refus au-delà de 4 avec message, persistance immédiate via `persistCampaign()`). Toutes les règles de sélection restent dans `CampaignEngine` ; l'UI ne fait qu'appeler `toggleSquadSelection`, `clearSquadSelection` et `buildSquad` ;
 - briefing de mission ;
 - bataille (délègue à `BattleScreen`) ;
 - rapport de campagne (victoire, défaite, campagne accomplie) ;
@@ -123,6 +125,8 @@ Activité unique en `sensorLandscape`, plein écran immersif. Elle pilote une na
 Les vues sont construites programmatiquement via `UiKit` (palette sombre, boutons `HudButton`, panneaux, titres, libellés, champ de graine, `classAccent`/`enemyAccent`). Des tags de test stables (`btn_*`, `tab_*`, `difficulty_*`, `faction_*`, `campaign_seed`) permettent les tests instrumentés sans dépendre des libellés.
 
 La configuration d'escarmouche propose les trois factions ennemies (`Faction.values()`) ; l'escouade jouée en escarmouche reste humaine MK I (`launchSkirmish`).
+
+**État d'instance et sauvegarde de bataille.** `onSaveInstanceState` persiste l'écran courant, l'onglet du QG, la configuration d'escarmouche en cours et le dernier rapport de campagne/escarmouche (y compris la description de la `MissionRequest`), puis `onCreate` restaure cet état d'instance. Une bataille en cours (campagne ou escarmouche) est sauvegardée dans `BattleStore` à chaque action, à la fin du tour, dans `onStop` et dans `onSaveInstanceState` ; au démarrage sans état d'instance, `MainActivity` restaure la bataille (état complet, position du RNG, titre et contexte de mission) et affiche « Bataille en cours restaurée. ». Une sauvegarde de bataille illisible, de version inconnue ou dont la mission ne correspond plus à la campagne est effacée et l'écran de repli (briefing ou QG) est affiché. La sauvegarde est effacée à la fin de la bataille (victoire, défaite), à l'abandon, au retour au menu, à la création d'une nouvelle campagne ou à l'effacement de la sauvegarde. En build debug, les scénarios E2E (`EXTRA_E2E_SCENARIO`) ignorent et effacent toute sauvegarde de bataille (contexte de bataille nul) : aucun état parasite n'est restauré.
 
 ### BattleScreen
 
@@ -137,6 +141,8 @@ La configuration d'escarmouche propose les trois factions ennemies (`Faction.val
 - after-action : `afterActionResult` consomme `engine.consumeShotEvents()` ; si des tirs existent, `shotAnimating` verrouille les tuiles (« Tir en cours… »), `mapView.animateShots(shots)` enchaîne chaque animation de 650 ms dans l'ordre puis la suite (boucle ennemie ou résultat) reprend. Les tirs ennemis suivent la même séquence avant `ENEMY_SHOT_PAUSE_MS` ; `dispose()` et `showOutcome()` vident la file et annulent l'animation en cours ;
 - overlay d'aide de combat (`showBattleGuide`) : même contenu `GuideContent.build()` que le guide du menu, bouton `btn_guide_close`, disponible uniquement pendant le tour du joueur ;
 - overlays de victoire/défaite et de confirmation d'abandon (toute animation résiduelle est annulée dans `showOutcome`) ;
+- restauration : `BattleScreen` accepte `restoredState`, `restoredRngState` et `restoredSelectedUnitId` ; `start()` reprend la phase sauvegardée (tour du joueur avec message « Bataille restaurée — tour N, à vous d'agir. », boucle ennemie relancée, ou écran de résultat si la bataille était terminée) ;
+- rappel `onStateChanged` déclenché après chaque action joueur, chaque action ennemie et chaque fin de tour pour réécrire l'instantané ;
 - nettoyage des callbacks `Handler` et de l'animation de tir à la destruction de la vue.
 
 Point d'entrée de test : en build debug uniquement, un extra d'Intent `e2e_scenario` (`MainActivity.EXTRA_E2E_SCENARIO`) ouvre directement une bataille déterministe et réduite, sans modifier le parcours normal :
@@ -154,22 +160,23 @@ Vue Canvas custom :
 - affiche la légende, les badges de chances de toucher (y compris pour une cible cachée ciblable à courte portée), la zone de grenade et le centre de capacité ;
 - `animateShot(ShotEvent, onFinished)` : `ValueAnimator` de 650 ms (interpolateur linéaire) ; `animateShots(List<ShotEvent>, onFinished)` enchaîne les tirs dans l'ordre chronologique, notamment plusieurs Overwatch ; `drawShot` trace le flash de bouche (p < 0,22), le trait lumineux du tireur vers la cible, l'onde de choc et les éclats d'impact, puis le libellé de résultat (RATÉ, BOUCLIER, ÉLIMINÉ, CRITIQUE -X, -X PV, RELAIS -X, RELAIS DÉTRUIT) ; `cancelShotAnimation()` interrompt proprement l'animation (détachement, fin de bataille, abandon). Le rayon de rendu de tous les boss est partagé via `isBoss` (0,39 contre 0,31/0,35 pour les autres unités).
 
-### Persistance (`data/CampaignStore.kt`)
+### Persistance (`data/CampaignStore.kt`, `data/BattleStore.kt`)
 
-- `CampaignCodec.encode(state)` produit un JSON versionné (`version = 2`, avec le champ `faction`).
-- `CampaignCodec.decode(raw)` accepte la v1 (sans faction, migrée vers `HUMAN_ARCHIVE`) et la v2 ; il rejette les versions 0, 3 ou futures. Il valide la faction, filtre les technologies étrangères ou inconnues, rejette un roster contenant une classe hors `UnitCatalog.classesFor(faction)`, borne les entiers (dont `missionIndex` 0..8) ; toute anomalie retourne `null` sans exception.
+- `CampaignCodec.encode(state)` produit un JSON versionné (`version = 2`, avec les champs `faction` et `selectedSquad`).
+- `CampaignCodec.decode(raw)` accepte la v1 (sans faction, migrée vers `HUMAN_ARCHIVE`) et la v2 ; il rejette les versions 0, 3 ou futures. Il valide la faction, filtre les technologies étrangères ou inconnues, rejette un roster contenant une classe hors `UnitCatalog.classesFor(faction)`, borne les entiers (dont `missionIndex` 0..8) ; toute anomalie retourne `null` sans exception. Le champ optionnel `selectedSquad` est rétrocompatible : les sauvegardes v1 et les v2 existantes sans ce champ décodent une liste vide ; les ids inconnus ou hors roster sont ignorés, les doublons éliminés et la liste bornée à `CampaignEngine.MAX_SQUAD_SIZE` (4).
 - `CampaignStore` lit et écrit une chaîne unique dans `SharedPreferences` (`space_tactics_save_v1`, clé `campaign`), format de stockage inchangé.
-- La sauvegarde est déclenchée après création de campagne, amélioration, recherche, recrutement et fin de bataille.
+- `BattleStore` range la bataille en cours dans le même fichier `SharedPreferences` sous la clé `battle`. `BattleSaveCodec` (version 1) sérialise un `BattleSave` : type (`CAMPAIGN` ou `SKIRMISH`), titre de mission, index de mission de campagne ou `MissionRequest` complète d'escarmouche, `BattleState` intégral (mission, carte et tuiles, unités avec arme/capacités/rosterId/bouclier, objectifs, zone d'extraction, type d'objectif, tours, phase, doctrine, graine, journal, raison de fin) et `rngState` (état du générateur). Le décodage est défensif : version, type, cohérence des champs obligatoires, unités non vides, tour ≥ 1, phase et classes connues ; toute anomalie retourne `null` et la sauvegarde est purgée. La sauvegarde de campagne est déclenchée après création de campagne, amélioration, recherche, recrutement, sélection d'escouade et fin de bataille ; la sauvegarde de bataille aux moments clés décrits plus haut.
 
 ## Flux d'une bataille de campagne
 
 1. `CampaignEngine.missionRequest()` construit la `MissionRequest` (graine dérivée, difficulté, effectif, faction, biome, carte).
 2. `MainActivity.launchCampaignBattle()` appelle `MissionGenerator.generate(request)` et `CampaignEngine.buildSquad()`.
-3. `BattleScreen` crée `BattleEngine.create(mission, squad, engine.doctrine())`.
-4. Le joueur agit ; chaque action mute `BattleState` et rafraîchit l'UI.
-5. `FIN DE TOUR` appelle `engine.endPlayerTurn()` puis la boucle asynchrone exécute les actions ennemies une par une.
-6. En victoire, `BattleEngine.reports()` est transmis à `CampaignEngine.completeMission` ; en défaite, `failMission` ; la campagne est persistée et le rapport affiché.
-7. En abandon, le briefing est réaffiché sans modifier la progression sauvegardée.
+3. `BattleScreen` crée `BattleEngine.create(mission, squad, engine.doctrine())` (ou `BattleEngine(state, rngState)` en restauration).
+4. Le joueur agit ; chaque action mute `BattleState`, rafraîchit l'UI et réécrit l'instantané de bataille.
+5. `FIN DE TOUR` appelle `engine.endPlayerTurn()` puis la boucle asynchrone exécute les actions ennemies une par une, chaque étape mettant à jour l'instantané ; `onStop` et `onSaveInstanceState` le réécrivent également.
+6. En victoire, `BattleEngine.reports()` est transmis à `CampaignEngine.completeMission` ; en défaite, `failMission` ; la campagne est persistée, la sauvegarde de bataille effacée et le rapport affiché.
+7. En abandon, la sauvegarde de bataille est effacée et le briefing est réaffiché sans modifier la progression sauvegardée.
+8. Au redémarrage de l'activité (process kill ou recréation), la bataille sauvegardée est restaurée avec son état de RNG et son contexte ; en campagne, la victoire ou la défaite perçoit ensuite normalement les récompenses ou incrémente les tentatives.
 
 ## Déterminisme et reproductibilité
 
@@ -184,6 +191,8 @@ Vue Canvas custom :
 - **Vues programmatiques + Canvas** : pas de Compose, empreinte minimale, contrôle total du rendu sombre et du paysage, compatibilité API 26+.
 - **Aucune dépendance réseau** : pas de bibliothèque HTTP, pas de publicité, pas d'analytics.
 - **SharedPreferences + JSON maison** : format lisible, versionnable, sans dépendance de sérialisation supplémentaire.
+- **Sauvegarde de bataille complète** : plutôt qu'un report, l'état intégral de `BattleState` et la position du RNG sont sérialisés en JSON par `:app` (`BattleSaveCodec`) ; `:core` reste pur (aucune dépendance Android/JSON) et expose seulement `rngState()` et le constructeur de restauration.
+- **Densité UI via le `Context`** : `UiKit.roundedBg` est une extension `Context.roundedBg(...)` qui lit `resources.displayMetrics.density` du contexte appelant ; aucun appel à `Resources.getSystem()` dans `app/src/main`. Les espacements utilisent `android.widget.Space` via `hSpace`/`vSpace` (aucune classe interne `Space`).
 - **Tags de test** : les tests E2E s'appuient sur des tags stables plutôt que sur les textes, ce qui limite la fragilité.
 
 ## Sécurité de l'exécution
@@ -191,5 +200,5 @@ Vue Canvas custom :
 - Aucune permission déclarée dans le manifeste.
 - `usesCleartextTraffic="false"`, `allowBackup="false"`.
 - Aucune donnée utilisateur quittant l'appareil.
-- Lecture défensive de la sauvegarde : une sauvegarde corrompue, d'une version inconnue ou incohérente avec la faction (classe étrangère, faction inconnue) est ignorée et le menu propose une nouvelle campagne.
+- Lecture défensive de la sauvegarde : une sauvegarde corrompue, d'une version inconnue ou incohérente avec la faction (classe étrangère, faction inconnue) est ignorée et le menu propose une nouvelle campagne. Il en va de même de la sauvegarde de bataille (version, type, champs obligatoires, unités, phase) : elle est effacée et jamais restaurée dans un scénario E2E.
 - Release avec minification R8 et réduction des ressources ; règles ProGuard fournies.

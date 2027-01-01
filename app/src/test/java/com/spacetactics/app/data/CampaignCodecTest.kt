@@ -195,4 +195,85 @@ class CampaignCodecTest {
         assertTrue(decoded.completed)
         assertFalse(decoded.completed && decoded.missionIndex < 8)
     }
+
+    // ---------------------------------------- Sélection d'escouade persistée (#13)
+
+    @Test
+    fun `aller-retour JSON conserve la selection ordonnee de l escouade`() {
+        val original = sampleState().copy(selectedSquad = listOf(4L, 1L, 3L))
+        val json = JSONObject(CampaignCodec.encode(original))
+        assertEquals(2, json.getInt("version"))
+        assertEquals(
+            listOf("4", "1", "3"),
+            (0 until json.getJSONArray("selectedSquad").length()).map { json.getJSONArray("selectedSquad").getString(it) }
+        )
+        val decoded = CampaignCodec.decode(json.toString())
+        assertNotNull(decoded)
+        assertEquals(original, decoded)
+        assertEquals(listOf(4L, 1L, 3L), decoded!!.selectedSquad)
+    }
+
+    @Test
+    fun `une sauvegarde v2 sans champ selectedSquad decode une liste vide`() {
+        val original = sampleState().copy(selectedSquad = listOf(2L, 4L))
+        val legacy = JSONObject(CampaignCodec.encode(original))
+        legacy.put("version", 2)
+        legacy.remove("selectedSquad")
+        val decoded = CampaignCodec.decode(legacy.toString())
+        assertNotNull(decoded)
+        assertEquals(emptyList<Long>(), decoded!!.selectedSquad)
+        assertEquals(original.copy(selectedSquad = emptyList()), decoded)
+    }
+
+    @Test
+    fun `une sauvegarde v1 migre avec une selection vide`() {
+        val original = sampleState().copy(selectedSquad = listOf(1L, 2L), missionIndex = 3)
+        val legacy = JSONObject(CampaignCodec.encode(original))
+        legacy.remove("faction")
+        legacy.remove("selectedSquad")
+        legacy.put("version", 1)
+        val decoded = CampaignCodec.decode(legacy.toString())
+        assertNotNull(decoded)
+        assertEquals(Faction.HUMAN_ARCHIVE, decoded!!.faction)
+        assertEquals(emptyList<Long>(), decoded.selectedSquad)
+        assertEquals(original.copy(faction = Faction.HUMAN_ARCHIVE, selectedSquad = emptyList()), decoded)
+    }
+
+    @Test
+    fun `les identifiants de selection inconnus ou doublons sont ignores et bornes a quatre`() {
+        val original = sampleState()
+        val rosterIds = original.roster.map { it.id }
+        assertTrue(rosterIds.size >= 4)
+        val root = JSONObject(CampaignCodec.encode(original))
+        // Doublons, ids hors roster, valeurs non numeriques, puis plus de 4 ids valides.
+        val raw = listOf(
+            rosterIds[2].toString(), "9999", "abc", rosterIds[2].toString(),
+            rosterIds[0].toString(), "", rosterIds[1].toString(),
+            rosterIds[3].toString(), rosterIds[0].toString(), "diplomatie"
+        )
+        root.put("selectedSquad", JSONArray(raw))
+        val decoded = CampaignCodec.decode(root.toString())
+        assertNotNull(decoded)
+        assertEquals(
+            listOf(rosterIds[2], rosterIds[0], rosterIds[1], rosterIds[3]),
+            decoded!!.selectedSquad
+        )
+        assertEquals(4, decoded.selectedSquad.size)
+    }
+
+    @Test
+    fun `un champ selectedSquad mal type ou entier est ignore sans casser le decodage`() {
+        val original = sampleState()
+        val withString = JSONObject(CampaignCodec.encode(original))
+        withString.put("selectedSquad", "1,2")
+        val decodedString = CampaignCodec.decode(withString.toString())
+        assertNotNull(decodedString)
+        assertEquals(emptyList<Long>(), decodedString!!.selectedSquad)
+
+        val withNumbers = JSONObject(CampaignCodec.encode(original))
+        withNumbers.put("selectedSquad", JSONArray(listOf(2, 1)))
+        val decodedNumbers = CampaignCodec.decode(withNumbers.toString())
+        assertNotNull(decodedNumbers)
+        assertEquals(listOf(2L, 1L), decodedNumbers!!.selectedSquad)
+    }
 }

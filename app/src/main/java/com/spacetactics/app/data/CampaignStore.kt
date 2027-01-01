@@ -2,6 +2,7 @@ package com.spacetactics.app.data
 
 import android.content.Context
 import com.spacetactics.core.campaign.CampaignContent
+import com.spacetactics.core.campaign.CampaignEngine
 import com.spacetactics.core.campaign.CampaignState
 import com.spacetactics.core.campaign.ModuleLevels
 import com.spacetactics.core.campaign.ResearchCatalog
@@ -52,6 +53,8 @@ object CampaignCodec {
             })
         }
         root.put("roster", roster)
+        // Champ optionnel ajouté en v2 : liste ordonnée d'identifiants de roster (max 4).
+        root.put("selectedSquad", JSONArray(state.selectedSquad.map { it.toString() }))
         return root.toString()
     }
 
@@ -103,6 +106,21 @@ object CampaignCodec {
                 )
             }
             if (roster.isEmpty()) return null
+            // selectedSquad est optionnel : les sauvegardes v1 et les v2 antérieures sans ce
+            // champ décodent une liste vide (sélection automatique). Les identifiants inconnus
+            // ou hors roster sont ignorés, les doublons éliminés et la liste bornée à 4.
+            val rosterIds = roster.map { it.id }.toSet()
+            val selectedSquad = ArrayList<Long>()
+            val selectedArray = root.optJSONArray("selectedSquad")
+            if (selectedArray != null) {
+                for (i in 0 until selectedArray.length()) {
+                    val id = selectedArray.optString(i, "").trim().toLongOrNull() ?: continue
+                    if (id in rosterIds && id !in selectedSquad) {
+                        selectedSquad += id
+                        if (selectedSquad.size >= CampaignEngine.MAX_SQUAD_SIZE) break
+                    }
+                }
+            }
             CampaignState(
                 runSeed = root.getString("runSeed").toLong(),
                 difficulty = difficulty,
@@ -115,7 +133,8 @@ object CampaignCodec {
                 completed = root.optBoolean("completed", false),
                 failedAttempts = max(0, root.optInt("failedAttempts", 0)),
                 lastReport = root.optString("lastReport", ""),
-                faction = faction
+                faction = faction,
+                selectedSquad = selectedSquad
             )
         }.getOrNull()
     }

@@ -352,6 +352,20 @@ class DeterministicRng(seed: Long) {
         return from + nextInt(until - from)
     }
 
+    /**
+     * Instantané de l'état interne du générateur, pour sauvegarder une bataille en cours
+     * et reprendre exactement la même séquence aléatoire après restauration.
+     */
+    fun snapshotState(): Long = state
+
+    /**
+     * Restaure un état capturé par [snapshotState]. Une valeur nulle ou 0 est ignorée
+     * (l'état courant est conservé) : un générateur ne peut jamais être remis à zéro.
+     */
+    fun restoreState(snapshot: Long) {
+        if (snapshot != 0L) state = snapshot
+    }
+
     fun nextDouble(): Double = (nextLong() ushr 11).toDouble() / (1L shl 53).toDouble()
 
     fun nextBoolean(probability: Double): Boolean = nextDouble() < probability
