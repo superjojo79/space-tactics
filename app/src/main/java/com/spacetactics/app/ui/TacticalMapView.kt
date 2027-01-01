@@ -29,6 +29,7 @@ import com.spacetactics.core.model.Tile
 import com.spacetactics.core.model.TileType
 import com.spacetactics.core.model.Unit as GameUnit
 import com.spacetactics.core.model.UnitClass
+import com.spacetactics.core.model.isBoss
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -189,6 +190,25 @@ class TacticalMapView(context: Context) : View(context) {
         shotAnimator = animator
         animator.start()
         invalidate()
+    }
+
+    /**
+     * Enchaîne les animations de tirs dans l'ordre chronologique, puis rend la main.
+     * Toute annulation (fermeture d'écran, issue de bataille) interrompt la séquence.
+     */
+    fun animateShots(events: List<ShotEvent>, onFinished: (() -> Unit)? = null) {
+        if (events.isEmpty()) {
+            onFinished?.invoke()
+            return
+        }
+        fun play(index: Int) {
+            if (index >= events.size) {
+                onFinished?.invoke()
+                return
+            }
+            animateShot(events[index]) { play(index + 1) }
+        }
+        play(0)
     }
 
     fun cancelShotAnimation() {
@@ -804,7 +824,7 @@ class TacticalMapView(context: Context) : View(context) {
             val (cx, cy) = cellCenter(unit.pos)
             val selected = unit.id == selectedUnitId
             val radius = cell * when {
-                unit.team == Team.ENEMY && unit.archetype == com.spacetactics.core.model.EnemyArchetype.COLOSSUS -> 0.39f
+                unit.team == Team.ENEMY && unit.archetype?.isBoss == true -> 0.39f
                 unit.elite -> 0.35f
                 else -> 0.31f
             }
