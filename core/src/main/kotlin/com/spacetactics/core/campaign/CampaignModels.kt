@@ -134,7 +134,14 @@ data class CampaignState(
     val completed: Boolean = false,
     val failedAttempts: Int = 0,
     val lastReport: String = "",
-    val faction: Faction = Faction.HUMAN_ARCHIVE
+    val faction: Faction = Faction.HUMAN_ARCHIVE,
+    /**
+     * Sélection explicite des opérateurs à déployer, sous forme d'identifiants de roster
+     * ordonnés (jusqu'à 4). Une liste vide signifie « sélection automatique » : les 4 meilleurs
+     * opérateurs selon le tri par défaut (niveau, XP, éliminations, id) partent en mission.
+     * Les identifiants absents du roster sont ignorés et les doublons dédupliqués.
+     */
+    val selectedSquad: List<Long> = emptyList()
 )
 
 data class CampaignActionResult(val success: Boolean, val message: String)

@@ -51,7 +51,8 @@ class CampaignEngineTest {
         nextRosterId: Long = 5L,
         completed: Boolean = false,
         failedAttempts: Int = 0,
-        faction: Faction = Faction.HUMAN_ARCHIVE
+        faction: Faction = Faction.HUMAN_ARCHIVE,
+        selectedSquad: List<Long> = emptyList()
     ): CampaignState = CampaignState(
         runSeed = runSeed,
         difficulty = difficulty,
@@ -63,7 +64,8 @@ class CampaignEngineTest {
         nextRosterId = nextRosterId,
         completed = completed,
         failedAttempts = failedAttempts,
-        faction = faction
+        faction = faction,
+        selectedSquad = selectedSquad
     )
 
     private fun assertSuccess(result: CampaignActionResult) {
@@ -670,6 +672,180 @@ class CampaignEngineTest {
         assertEquals(listOf(1, 2, 3), squad.map { it.id })
         assertEquals(listOf(1L, 2L, 3L), squad.map { it.rosterId })
         assertEquals(3, engine.missionRequest()!!.squadSize)
+    }
+
+    // ------------------------------------- Sélection explicite de l'escouade (#13)
+
+    /** Roster de 6 opérateurs (Caserne 2) aux niveaux variés pour tester sélection et complétion. */
+    private fun sixUnitRoster(): List<RosterUnit> = listOf(
+        RosterUnit(1L, "Alpha", UnitClass.ASSAULT, level = 3, xp = 200, kills = 6),
+        RosterUnit(2L, "Bravo", UnitClass.MARKSMAN, level = 2, xp = 100, kills = 5),
+        RosterUnit(3L, "Charlie", UnitClass.TECHNICIAN, level = 2, xp = 120, kills = 1),
+        RosterUnit(4L, "Delta", UnitClass.SCOUT, level = 1, xp = 500, kills = 9),
+        RosterUnit(5L, "Echo", UnitClass.ASSAULT, level = 2, xp = 100, kills = 3),
+        RosterUnit(6L, "Foxtrot", UnitClass.MARKSMAN, level = 1, xp = 0, kills = 0)
+    )
+
+    @Test
+    fun buildSquadDeploysSelectedOperatorsInSelectionOrder() {
+        val engine = CampaignEngine(stateWith(roster = sixUnitRoster(), selectedSquad = listOf(4L, 1L)))
+        val squad = engine.buildSquad()
+        // Sélection [Delta, Alpha] puis complétion par les meilleurs restants : Charlie, Bravo.
+        assertEquals(listOf(4L, 1L, 3L, 2L), squad.map { it.rosterId })
+        assertEquals(listOf("Delta", "Alpha", "Charlie", "Bravo"), squad.map { it.name })
+        // Les identifiants de combat restent attribués dans l'ordre de déploiement.
+        assertEquals(listOf(1, 2, 3, 4), squad.map { it.id })
+        assertTrue(squad.all { it.isPlayer })
+    }
+
+    @Test
+    fun buildSquadCompletesPartialSelectionWithDefaultBestRemaining() {
+        val engine = CampaignEngine(stateWith(roster = sixUnitRoster(), selectedSquad = listOf(4L)))
+        val squad = engine.buildSquad()
+        // Delta (choisi) + meilleurs restants : Alpha (niv. 3), Charlie (niv. 2, 120 XP), Bravo (niv. 2, 100 XP, 5 élim.).
+        assertEquals(listOf(4L, 1L, 3L, 2L), squad.map { it.rosterId })
+        // Echo (même niveau/XP que Bravo mais 3 éliminations) et Foxtrot ne partent pas.
+        assertFalse(squad.any { it.rosterId == 5L || it.rosterId == 6L })
+    }
+
+    @Test
+    fun buildSquadWithEmptyOrInvalidSelectionFallsBackToDefaultBestFour() {
+        val roster = sixUnitRoster()
+        val automatic = CampaignEngine(stateWith(roster = roster)).buildSquad()
+        // Tri par défaut : niveau desc, XP desc, éliminations desc, id asc → Alpha, Charlie, Bravo, Echo.
+        assertEquals(listOf(1L, 3L, 2L, 5L), automatic.map { it.rosterId })
+
+        val emptySelection = CampaignEngine(stateWith(roster = roster, selectedSquad = emptyList())).buildSquad()
+        assertEquals(automatic.map { it.rosterId }, emptySelection.map { it.rosterId })
+
+        val foreignOnly = CampaignEngine(stateWith(roster = roster, selectedSquad = listOf(77L, 88L, 99L))).buildSquad()
+        assertEquals(automatic.map { it.rosterId }, foreignOnly.map { it.rosterId })
+
+        // Une sélection vide après nettoyage (ids étrangers uniquement) retombe aussi sur le défaut.
+        val stale = CampaignEngine(stateWith(roster = defaultRoster(), selectedSquad = listOf(42L)))
+        assertEquals(emptyList<Long>(), stale.validSelectedSquad())
+        assertEquals(listOf(1L, 2L, 3L, 4L), stale.buildSquad().map { it.rosterId })
+    }
+
+    @Test
+    fun validSelectedSquadIgnoresForeignIdsAndDeduplicatesInOrder() {
+        val state = stateWith(
+            roster = sixUnitRoster(),
+            selectedSquad = listOf(6L, 42L, 3L, 6L, 99L, 3L, 2L)
+        )
+        val engine = CampaignEngine(state)
+        assertEquals(listOf(6L, 3L, 2L), engine.validSelectedSquad())
+    }
+
+    @Test
+    fun pureToggleSquadSelectionIsImmutableAndOrdered() {
+        val engine = CampaignEngine(stateWith(roster = sixUnitRoster()))
+        val origin = engine.state
+        val first = engine.toggleSquadSelection(origin, 4L)
+        assertNotNull(first)
+        assertEquals(listOf(4L), first!!.selectedSquad)
+        // L'état d'origine n'est jamais muté par la variante pure.
+        assertEquals(emptyList<Long>(), origin.selectedSquad)
+        // L'ordre de sélection est conservé.
+        val second = engine.toggleSquadSelection(first, 1L)!!
+        assertEquals(listOf(4L, 1L), second.selectedSquad)
+        // Retirer un opérateur conserve l'ordre des autres.
+        val removed = engine.toggleSquadSelection(second, 4L)!!
+        assertEquals(listOf(1L), removed.selectedSquad)
+        // Id étranger au roster : refus explicite (null).
+        assertNull(engine.toggleSquadSelection(origin, 123L))
+        // Le moteur n'a pas été modifié par ces appels purs.
+        assertEquals(origin, engine.state)
+    }
+
+    @Test
+    fun toggleSquadSelectionCapsAtFourAndRefusesFifth() {
+        val engine = CampaignEngine(stateWith(roster = sixUnitRoster(), nextRosterId = 7L))
+        assertSuccess(engine.toggleSquadSelection(4L))
+        assertSuccess(engine.toggleSquadSelection(1L))
+        assertSuccess(engine.toggleSquadSelection(3L))
+        assertSuccess(engine.toggleSquadSelection(2L))
+        assertEquals(listOf(4L, 1L, 3L, 2L), engine.state.selectedSquad)
+        assertEquals(listOf(4L, 1L, 3L, 2L), engine.buildSquad().map { it.rosterId })
+
+        val beforeFifth = engine.state
+        assertFailure(engine.toggleSquadSelection(5L))
+        assertTrue(engine.state.selectedSquad == beforeFifth.selectedSquad)
+        assertEquals(beforeFifth, engine.state)
+        assertEquals(4, engine.state.selectedSquad.size)
+
+        // On peut retirer un sélectionné puis choisir le cinquième.
+        assertSuccess(engine.toggleSquadSelection(1L))
+        assertEquals(listOf(4L, 3L, 2L), engine.state.selectedSquad)
+        assertSuccess(engine.toggleSquadSelection(5L))
+        assertEquals(listOf(4L, 3L, 2L, 5L), engine.state.selectedSquad)
+        assertFailure(engine.toggleSquadSelection(6L))
+        assertFailure(engine.toggleSquadSelection(999L))
+    }
+
+    @Test
+    fun clearSquadSelectionRestoresAutomaticDeployment() {
+        val engine = CampaignEngine(stateWith(roster = sixUnitRoster(), selectedSquad = listOf(6L, 4L)))
+        assertEquals(listOf(6L, 4L, 1L, 3L), engine.buildSquad().map { it.rosterId })
+        val cleared = engine.clearSquadSelection()
+        assertSuccess(cleared)
+        assertEquals(emptyList<Long>(), engine.state.selectedSquad)
+        assertEquals(listOf(1L, 3L, 2L, 5L), engine.buildSquad().map { it.rosterId })
+        // Appel idempotent : succès sans changement.
+        assertSuccess(engine.clearSquadSelection())
+        assertEquals(emptyList<Long>(), engine.state.selectedSquad)
+    }
+
+    @Test
+    fun selectedSquadIsPreservedAcrossRecruitUpgradeResearchAndMissionEnd() {
+        val roster = sixUnitRoster()
+        val selection = listOf(6L, 2L)
+        val engine = CampaignEngine(
+            stateWith(
+                roster = roster,
+                modules = ModuleLevels(barracks = 3, command = 1),
+                nextRosterId = 7L,
+                selectedSquad = selection
+            )
+        )
+        assertSuccess(engine.upgradeModule(BaseModule.COMMAND))
+        assertEquals(selection, engine.state.selectedSquad)
+        assertSuccess(engine.startResearch("ballistics"))
+        assertEquals(selection, engine.state.selectedSquad)
+        assertSuccess(engine.recruit(UnitClass.ASSAULT))
+        assertEquals(selection, engine.state.selectedSquad)
+        assertTrue(engine.state.roster.any { it.id == 7L })
+
+        val reports = engine.state.roster.map { unit ->
+            UnitReport(rosterId = unit.id, name = unit.name, cls = unit.cls, survived = true, kills = 0)
+        }
+        assertSuccess(engine.completeMission(reports))
+        assertEquals(selection, engine.state.selectedSquad)
+        assertEquals(1, engine.state.missionIndex)
+        // La sélection reste déployée en tête, dans l'ordre, après promotion et recrutement.
+        val squadAfterVictory = engine.buildSquad()
+        assertEquals(selection, squadAfterVictory.take(2).map { it.rosterId })
+
+        assertSuccess(engine.failMission())
+        assertEquals(selection, engine.state.selectedSquad)
+        val squadAfterDefeat = engine.buildSquad()
+        assertEquals(selection, squadAfterDefeat.take(2).map { it.rosterId })
+    }
+
+    @Test
+    fun selectedSquadIsNotPrunedWhenOperatorFallsInBattle() {
+        val roster = sixUnitRoster()
+        val engine = CampaignEngine(stateWith(roster = roster, selectedSquad = listOf(4L, 2L)))
+        val reports = listOf(
+            UnitReport(rosterId = 4L, name = "Delta", cls = UnitClass.SCOUT, survived = false, kills = 0),
+            UnitReport(rosterId = 2L, name = "Bravo", cls = UnitClass.MARKSMAN, survived = true, kills = 2)
+        )
+        assertSuccess(engine.completeMission(reports))
+        // L'état conserve la sélection telle quelle ; buildSquad ignore l'id disparu et complète.
+        assertEquals(listOf(4L, 2L), engine.state.selectedSquad)
+        assertEquals(listOf(2L), engine.validSelectedSquad())
+        val squad = engine.buildSquad()
+        assertEquals(listOf(2L, 1L, 3L, 5L), squad.map { it.rosterId })
     }
 
     // ------------------------------------------------------- missionRequest

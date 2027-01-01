@@ -104,18 +104,105 @@ class CampaignEngine(initial: CampaignState? = null) {
 
     // ----------------------------------------------------------------- Escouade
 
+    /**
+     * Trie par défaut des opérateurs : niveau, XP, éliminations décroissants puis id croissant.
+     * Sert aussi bien à la sélection automatique qu'à la complétion d'une sélection partielle.
+     */
+    private val defaultSquadOrder: Comparator<RosterUnit> =
+        compareByDescending<RosterUnit> { it.level }
+            .thenByDescending { it.xp }
+            .thenByDescending { it.kills }
+            .thenBy { it.id }
+
+    /**
+     * Sélection explicite nettoyée de [state] : identifiants présents dans le roster, sans
+     * doublon, dans l'ordre de sélection et bornés à [MAX_SQUAD_SIZE]. Retourne une liste vide
+     * si aucun identifiant valide ne subsiste (sélection automatique).
+     */
+    fun validSelectedSquad(state: CampaignState = this.state): List<Long> {
+        val rosterIds = state.roster.map { it.id }.toSet()
+        return state.selectedSquad
+            .filter { it in rosterIds }
+            .distinct()
+            .take(MAX_SQUAD_SIZE)
+    }
+
+    /**
+     * Bascule [rosterId] dans la sélection explicite de [state] et retourne le nouvel état,
+     * ou null si l'identifiant est étranger au roster ou si le plafond de 4 est déjà atteint.
+     * Fonction pure : [state] n'est jamais muté.
+     */
+    fun toggleSquadSelection(state: CampaignState, rosterId: Long): CampaignState? {
+        if (state.roster.none { it.id == rosterId }) return null
+        val current = validSelectedSquad(state)
+        val next = when {
+            rosterId in current -> current - rosterId
+            current.size >= MAX_SQUAD_SIZE -> return null
+            else -> current + rosterId
+        }
+        return state.copy(selectedSquad = next)
+    }
+
+    /**
+     * Bascule la sélection de [rosterId] dans la campagne courante. Refuse un identifiant
+     * inconnu ou un cinquième opérateur sans modifier l'état.
+     */
+    fun toggleSquadSelection(rosterId: Long): CampaignActionResult {
+        val member = state.roster.firstOrNull { it.id == rosterId }
+            ?: return CampaignActionResult(false, "Opérateur introuvable dans le roster.")
+        val current = validSelectedSquad()
+        if (rosterId in current) {
+            state = state.copy(selectedSquad = current - rosterId)
+            return CampaignActionResult(
+                true,
+                "${member.name} retiré de la sélection (${state.selectedSquad.size}/$MAX_SQUAD_SIZE)."
+            )
+        }
+        if (current.size >= MAX_SQUAD_SIZE) {
+            return CampaignActionResult(
+                false,
+                "Quatre opérateurs maximum : désélectionnez-en un avant d'en choisir un autre."
+            )
+        }
+        state = state.copy(selectedSquad = current + rosterId)
+        return CampaignActionResult(
+            true,
+            "${member.name} sélectionné pour la mission (${state.selectedSquad.size}/$MAX_SQUAD_SIZE)."
+        )
+    }
+
+    /** Revient à la sélection automatique : les 4 meilleurs opérateurs selon le tri par défaut. */
+    fun clearSquadSelection(): CampaignActionResult {
+        if (state.selectedSquad.isEmpty()) {
+            return CampaignActionResult(true, "Sélection automatique déjà active.")
+        }
+        state = state.copy(selectedSquad = emptyList())
+        return CampaignActionResult(true, "Sélection automatique : les 4 meilleurs opérateurs sont déployés.")
+    }
+
+    /**
+     * Construit l'escouade déployée : si une sélection explicite valide existe, les opérateurs
+     * sélectionnés partent dans l'ordre de sélection, complétés par les meilleurs opérateurs
+     * restants jusqu'à 4. Sinon (sélection vide ou entièrement invalide), les 4 meilleurs
+     * opérateurs selon le tri par défaut sont déployés. L'identifiant de combat reste
+     * attribué par ordre de déploiement (1..n) et [RosterUnit.id] est conservé dans rosterId.
+     */
     fun buildSquad(): List<Unit> {
         val bonuses = doctrine()
         val tier = equipmentTier()
-        val best = state.roster
-            .sortedWith(
-                compareByDescending<RosterUnit> { it.level }
-                    .thenByDescending { it.xp }
-                    .thenByDescending { it.kills }
-                    .thenBy { it.id }
-            )
-            .take(4)
-        return best.mapIndexed { index, rosterUnit ->
+        val selected = validSelectedSquad()
+        val defaultOrdered = state.roster.sortedWith(defaultSquadOrder)
+        val ordered: List<RosterUnit> = if (selected.isEmpty()) {
+            defaultOrdered.take(MAX_SQUAD_SIZE)
+        } else {
+            val byId = state.roster.associateBy { it.id }
+            val picked = selected.mapNotNull { byId[it] }
+            val pickedIds = picked.map { it.id }.toSet()
+            picked + defaultOrdered
+                .filter { it.id !in pickedIds }
+                .take(MAX_SQUAD_SIZE - picked.size)
+        }
+        return ordered.mapIndexed { index, rosterUnit ->
             UnitCatalog.playerUnit(
                 cls = rosterUnit.cls,
                 id = index + 1,
@@ -451,6 +538,9 @@ class CampaignEngine(initial: CampaignState? = null) {
     }
 
     companion object {
+        /** Nombre maximal d'opérateurs déployés (et donc d'entrées dans selectedSquad). */
+        const val MAX_SQUAD_SIZE = 4
+
         fun startingResources(faction: Faction, difficulty: Difficulty): Resources = when (faction) {
             Faction.HUMAN_ARCHIVE -> when (difficulty) {
                 Difficulty.RECRUIT -> Resources(credits = 220, alloys = 90, xenon = 25, science = 8)

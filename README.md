@@ -73,6 +73,7 @@ Cette mise à jour transforme Space Tactics en trois campagnes distinctes dans u
   - Le Laboratoire augmente la science gagnée de 25 % par niveau au-delà du premier.
 - 3 arbres de 10 technologies (30 au total), un par faction, aux effets concrets en bataille : dégâts, visée, armure, PV, mobilité, soin, grenades, bouclier adaptatif, ciblage distribué, récompenses. Une campagne ne peut rechercher que les technologies de sa faction.
 - Recrutement d'opérateurs dans les 4 classes de sa faction (12 classes jouables au total), avec des noms et des fiches de stats propres à chaque faction.
+- Sélection de l'escouade déployée depuis l'onglet Escouade : jusqu'à 4 opérateurs choisis dans l'ordre pour partir en mission ; l'escouade affichée indique l'ordre de déploiement et la complétion éventuelle avec les meilleurs opérateurs restants. Une sélection vide (ou un bouton « sélection automatique ») déploie les 4 meilleurs ; la sélection est enregistrée avec la campagne (sauvegardes v1 et v2 existantes compatibles).
 - Progression des opérateurs par XP : éliminations et victoires font monter les niveaux et les statistiques.
 
 ### Bataille tactique
@@ -112,7 +113,8 @@ L'IA n'est pas un script de patrouille : chaque hostile planifie son tour à par
 - Explications dans les écrans de gestion : panneau COMPRENDRE LES RESSOURCES, cartes de modules avec niveau actuel, niveau suivant, coût et raison de blocage, statut détaillé sur chaque technologie, rôle des classes recrutables et profil des opérateurs.
 - Cibles tactiles généreuses, textes lisibles, aucune dépendance à une résolution précise.
 - Aucune permission, aucun compte, aucune connexion réseau : le jeu fonctionne en avion.
-- Sauvegarde locale versionnée (v2) avec migration automatique des sauvegardes v1 et validation défensive à la lecture.
+- Sauvegarde locale versionnée (v2) avec migration automatique des sauvegardes v1 et validation défensive à la lecture ; le champ optionnel `selectedSquad` est ignoré sans erreur par les anciennes sauvegardes.
+- Bataille en cours sauvegardée et restaurée : un instantané JSON versionné de l'état de bataille (campagne ou escarmouche), du générateur aléatoire et du contexte de mission est écrit après chaque action, en fin de tour, dans `onStop` et `onSaveInstanceState`, puis restauré au redémarrage de l'activité (mort du processus ou recréation) ; il est effacé à la victoire, la défaite, l'abandon ou le retour au menu. L'écran courant, l'onglet du QG, la configuration d'escarmouche et le rapport affiché survivent aussi à une recréation via `onSaveInstanceState`. Les scénarios E2E ignorent et purgent toute sauvegarde de bataille.
 
 ## Règles de bataille
 
@@ -340,6 +342,7 @@ SpaceTactic/
 │   └── src/main/java/com/spacetactics/app/
 │       ├── MainActivity.kt            # menu, guide, QG, briefing, escarmouche, rapports
 │       ├── data/CampaignStore.kt      # codec JSON v2, migration v1 + SharedPreferences
+│       ├── data/BattleStore.kt        # instantané JSON de bataille en cours + SharedPreferences
 │       └── ui/                        # UiKit, TacticalMapView, BattleScreen, GuideUi
 ├── scripts/mutation-test.py           # tests de mutation ciblés sur :core
 ├── docs/                              # architecture et game design
@@ -352,7 +355,9 @@ Principes directeurs :
 - `:app` ne fait que de la présentation et de la persistance ; aucun calcul de règle n'y est dupliqué. Chaque tir résolu ajoute un `ShotEvent` dans `:core` (tireur, cible, touche, critique, dégâts, bouclier, élimination, objectif). `consumeShotEvents()` fournit toute la file dans l'ordre chronologique et l'interface enchaîne les animations sur le plateau, y compris plusieurs Overwatch pendant un même déplacement.
 - Le guide « TUTORIEL & LÉGENDE » est construit par `GuideUi.kt` et partagé entre l'écran du menu et l'aide en bataille.
 - L'état de bataille est une structure de données sérialisable et déterministe pour une graine donnée.
-- Le codec de sauvegarde est versionné (v2), valide la faction, les classes du roster et les technologies de la faction, borne les valeurs numériques et rejette les données corrompues sans planter ; une sauvegarde v1 sans faction est migrée automatiquement vers l'Arche humaine.
+- Le codec de sauvegarde est versionné (v2), valide la faction, les classes du roster et les technologies de la faction, borne les valeurs numériques et rejette les données corrompues sans planter ; une sauvegarde v1 sans faction est migrée automatiquement vers l'Arche humaine. Le champ optionnel `selectedSquad` (ids de roster ordonnés, max 4) est ignoré s'il manque, filtré et dédoublonné à la lecture.
+- La sauvegarde de bataille (`BattleSaveCodec`, version 1) sérialise entièrement `BattleState` dans `:app`, la position du RNG déterministe et le contexte de mission ; `:core` reste Kotlin/JVM pur et n'expose que `rngState()` et le constructeur `BattleEngine(state, restoredRngState)`.
+- La densité de l'interface provient du `Context` appelant (`Context.roundedBg(...)`), jamais de `Resources.getSystem()`.
 
 Voir [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) et [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md) pour les détails.
 
@@ -402,9 +407,9 @@ L'émulateur doit être en paysage (ou en rotation automatique) ; l'activité im
 
 | Niveau | Ce qui est couvert | Volume |
 |---|---|---|
-| Unitaires `:core` | Règles de bataille, couverture, tirs, overwatch et bonus de doctrine joueur, camouflage, capacités, bouclier adaptatif à absorption partielle, grenades (rayon, dégâts, doctrine joueur uniquement, décor et relais, friendly fire), explosions en chaîne, nano-réparation, file de tirs de réaction, objectifs, interactions réservées aux opérateurs, génération, IA (dont commandant et ombre humains, boss cendré, défense SABOTAGE, exclusion des alliés), campagnes des 3 factions, arbres technologiques, doctrines, recrutement, économie | 149 tests |
+| Unitaires `:core` | Règles de bataille, couverture, tirs, overwatch et bonus de doctrine joueur, camouflage, capacités, bouclier adaptatif à absorption partielle, grenades (rayon, dégâts, doctrine joueur uniquement, décor et relais, friendly fire), explosions en chaîne, nano-réparation, file de tirs de réaction, objectifs, interactions réservées aux opérateurs, génération, IA (dont commandant et ombre humains, boss cendré, défense SABOTAGE, exclusion des alliés), campagnes des 3 factions, arbres technologiques, doctrines, recrutement, économie, sélection de l'escouade déployable, instantané et restauration du RNG | 160 tests |
 | Intégration `:core` | Parcours complet des 8 missions de l'Arche avec génération et IA réelles, parcours complet des campagnes Essaim du Voile et Légion Cendrée, reprise après défaite, effet des améliorations et recherches, escarmouche paramétrée | 5 tests |
-| Unitaires `:app` | Codec de sauvegarde JSON : aller-retour des 3 factions, version, migration v1, faction ou roster étrangers rejetés, recherches filtrées, données invalides, bornage, collisions d'identifiants ; géométrie de la grille du plateau | 16 tests |
+| Unitaires `:app` | Codec de sauvegarde JSON de campagne : aller-retour des 3 factions, version, migration v1, faction ou roster étrangers rejetés, recherches filtrées, sélection d'escouade rétrocompatible, données invalides, bornage, collisions d'identifiants. Codec de sauvegarde de bataille : aller-retour campagne et escarmouche, restauration du RNG, rejets défensifs. Géométrie de la grille du plateau | 27 tests |
 | Instrumentés E2E `:app` | Parcours campagne humaine complet (menu → tutoriel & légende → QG → onglets → briefing → bataille → aide de combat → ciblage → tour ennemi → abandon → persistance), parcours des campagnes Essaim du Voile et Légion Cendrée (sélection de faction → arbre de recherche propre → classe propre → persistance), lancement/abandon d'escarmouche, extraction de bout en bout sur le plateau réel (`onCellTap` : piratage du terminal, sabotage du relais via `btn_interact`, zone d'extraction, victoire) et combat ÉLIMINATION sur le plateau réel (sélection d'unité, déplacement, `btn_attack`, choix de la cible, victoire) | 6 tests |
 | Mutation `:core` | 32 régressions volontaires sur couverts, visée, camouflage, friendly fire, crédit des éliminations, file de tirs, nano-réparation, grenades, explosions, XP, coûts, caserne, génération, boss, doctrine (bonus d'alerte joueur, rayon et dégâts de grenade joueur uniquement, décor/relais), bouclier adaptatif, recrutement par faction, interaction d'objectif réservée aux opérateurs, IA défensive SABOTAGE (relais direct et barils en chaîne) et exclusion des alliés | 32 mutants |
 
@@ -463,7 +468,7 @@ Cette version 1.2.0 ajoute le tutoriel et la légende, les explications d'action
 
 ### Sauvegarde et données
 
-- La progression tient dans une unique sauvegarde `SharedPreferences` au format JSON v2, stockée dans le bac à sable de l'application. Il n'y a ni sauvegarde cloud, ni synchronisation multi-appareils, ni export/import de sauvegarde.
+- La progression tient dans une unique sauvegarde `SharedPreferences` au format JSON v2 (clé `campaign`), accompagnée d'une unique sauvegarde de bataille en cours (clé `battle`, format JSON v1), stockées dans le bac à sable de l'application. Il n'y a ni sauvegarde cloud, ni synchronisation multi-appareils, ni export/import de sauvegarde, ni reprise de plusieurs batailles simultanées.
 - Désinstaller l'application ou effacer ses données supprime la campagne ; aucune corbeille ni restauration automatique n'est prévue.
 - La sauvegarde locale n'est pas chiffrée au niveau applicatif : elle est protégée par l'isolation du système Android, ce qui la rend lisible sur un appareil rooté ou via `run-as` sur la build de debug. Le codec valide la version, la faction, les classes et les technologies pour éviter les plantages ou les états incohérents sur données corrompues, sans garantir l'intégrité cryptographique.
 - La migration automatique ne couvre que le passage v1 → v2 (sauvegarde historique migrée en campagne de l'Arche humaine). Il n'existe pas de migration pour des formats futurs ou inconnus, et une sauvegarde d'une faction dont le roster ou les technologies seraient altérés est rejetée plutôt que réparée.
@@ -479,7 +484,7 @@ Cette version 1.2.0 ajoute le tutoriel et la légende, les explications d'action
 
 ### Qualité, tests et performance
 
-- La couverture automatisée comprend 149 tests unitaires `:core`, 5 tests d'intégration de campagne, 16 tests unitaires `:app`, 6 parcours E2E instrumentés et 32 mutants ciblés. Les tests de mutation ne couvrent qu'un échantillon volontaire du moteur, pas l'ensemble du code.
+- La couverture automatisée comprend 165 tests `:core` (unitaires et intégration de campagne, restauration du RNG comprise), 27 tests unitaires `:app` (codecs de campagne et de bataille), 6 parcours E2E instrumentés et 32 mutants ciblés. Les tests de mutation ne couvrent qu'un échantillon volontaire du moteur, pas l'ensemble du code. La restauration complète d'une bataille est couverte au niveau codec et moteur (RNG, continuité des actions) mais n'a pas de test E2E dédié simulant une mort de processus.
 - Les E2E tournent sur un émulateur API 36 sans interface et couvrent six parcours critiques (campagne humaine complète, arbres de recherche et classes propres aux campagnes Essaim du Voile et Légion Cendrée, escarmouche, extraction de bout en bout sur le plateau réel et combat ÉLIMINATION sur le plateau réel), pas chaque écran, chaque mission ni chaque combinaison de difficulté. Sur cet environnement, les clics sur les boutons sont appliqués directement aux vues afin d'éviter que SystemUI (barre des tâches, volet) ne capte l'injection tactile ; les scénarios de plateau (extraction et combat) passent en revanche par de vrais événements tactiles `MotionEvent` DOWN/UP sur le Canvas (`onCellTap`). L'ergonomie réelle des gestes et la précision tactile ne sont donc pas validées par la CI.
 - Aucun test de performance, de consommation batterie, de mémoire ou de tenue sur session longue (plusieurs heures) n'est automatisé ; le jeu n'a pas été profilé sur une large gamme d'appareils bas de gamme.
 - Le contrôle qualité continu repose sur la CI, le lint, les tests et CodeQL ; aucun audit de sécurité externe ni test d'intrusion n'a été réalisé.

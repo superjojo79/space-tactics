@@ -128,7 +128,7 @@ object GuideContent {
         }
         if (swatch) {
             val marker = View(context).apply {
-                background = roundedBg(withAlpha(accent, 72), 3f, accent, 1.2f)
+                background = context.roundedBg(withAlpha(accent, 72), 3f, accent, 1.2f)
                 layoutParams = LinearLayout.LayoutParams(context.dp(12f), context.dp(12f)).apply {
                     topMargin = context.dp(2f)
                     marginEnd = context.dp(8f)

@@ -2488,4 +2488,86 @@ class BattleEngineTest {
         assertEquals(resB, resA)
         assertEquals(snapshot(clean), snapshot(withInvalid))
     }
+
+    // ------------------------------------- Instantané du RNG pour la sauvegarde (#21)
+
+    @Test
+    fun `snapshot et restauration du generateur deterministe reproduisent la meme sequence`() {
+        val reference = com.spacetactics.core.model.DeterministicRng(987654321L)
+        repeat(5) { reference.nextLong() }
+        val snapshot = reference.snapshotState()
+        val expected = List(10) { reference.nextInt(1000) }
+
+        val restored = com.spacetactics.core.model.DeterministicRng(987654321L)
+        // La seed d'origine ne compte pas : seule la position capturée est réinjectée.
+        val otherSeed = com.spacetactics.core.model.DeterministicRng(42L)
+        otherSeed.restoreState(snapshot)
+        assertEquals(snapshot, otherSeed.snapshotState())
+        assertEquals(expected, List(10) { otherSeed.nextInt(1000) })
+
+        // Un instantané nul est ignoré : le générateur courant n'est jamais remis à zéro.
+        val before = restored.snapshotState()
+        restored.restoreState(0L)
+        assertEquals(before, restored.snapshotState())
+    }
+
+    @Test
+    fun `la restauration d une bataille conserve l etat du rng et la suite des actions`() {
+        fun build(): BattleEngine = engine(
+            listOf(
+                mkUnit(1, Team.PLAYER, 1, 1, aim = 70, weapon = wpn(dmg = 4, range = 10, minDmg = 3, maxDmg = 5), ap = 2),
+                mkUnit(2, Team.PLAYER, 2, 1, aim = 70, weapon = wpn(dmg = 4, range = 10, minDmg = 3, maxDmg = 5), ap = 2),
+                mkUnit(3, Team.ENEMY, 6, 1, hp = 60, armor = 0)
+            ),
+            seed = 4242L
+        )
+
+        val reference = build()
+        val initialRng = reference.rngState()
+        val firstShot = reference.shoot(1, 3)
+        assertTrue(firstShot.success)
+        val savedRng = reference.rngState()
+        assertTrue("Le tir doit avoir consommé le générateur", savedRng != initialRng)
+
+        // Copie profonde de l'état au moment de la sauvegarde.
+        val savedState = reference.state.copy(
+            map = reference.state.map.copyMap(),
+            units = reference.state.units.map { it.copy() }.toMutableList(),
+            objectives = reference.state.objectives.map { it.copy() }.toMutableList(),
+            extractionZone = reference.state.extractionZone.toList(),
+            log = reference.state.log.toMutableList()
+        )
+
+        val restored = BattleEngine(savedState, savedRng)
+        assertEquals(savedRng, restored.rngState())
+        // Sans état de RNG restauré, un moteur recréé depuis la seed retombe au début.
+        val naive = BattleEngine(savedState.copy(
+            map = savedState.map.copyMap(),
+            units = savedState.units.map { it.copy() }.toMutableList(),
+            objectives = savedState.objectives.map { it.copy() }.toMutableList(),
+            log = savedState.log.toMutableList()
+        ))
+        assertEquals(initialRng, naive.rngState())
+
+        // La suite (tir du second opérateur, fin de tour, actions ennemies) reste identique.
+        val refShot = reference.shoot(2, 3)
+        val resShot = restored.shoot(2, 3)
+        assertEquals(refShot.success, resShot.success)
+        assertEquals(reference.rngState(), restored.rngState())
+
+        reference.endPlayerTurn()
+        restored.endPlayerTurn()
+        assertEquals(reference.state.phase, restored.state.phase)
+        assertEquals(reference.rngState(), restored.rngState())
+        var guard = 0
+        while (reference.state.phase == Phase.ENEMY && guard < 12) {
+            val a = reference.runNextEnemyAction()
+            val b = restored.runNextEnemyAction()
+            assertEquals(a?.success, b?.success)
+            assertEquals(reference.rngState(), restored.rngState())
+            guard++
+        }
+        assertEquals(snapshot(reference), snapshot(restored))
+        assertEquals(reference.rngState(), restored.rngState())
+    }
 }
