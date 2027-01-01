@@ -34,7 +34,7 @@ Space Tactics est une application Android native en Kotlin, organisée en deux m
 
 ### Modèles (`model/Models.kt`)
 
-Types immuables (data classes) et énumérations : `Pos`, `Tile`, `GameMap`, `Unit`, `Weapon`, `Objective`, `MissionRequest`, `GeneratedMission`, `UnitReport`, `ActionResult`, `BattleState`, ainsi que `Faction` (Arche humaine, Essaim du Voile, Légion Cendrée), `UnitClass` (12 classes) et `EnemyArchetype` (8 archétypes xeno/cendrés et 5 archétypes humains). `Faction` porte ses libellés d'interface (nom, doctrine, base, laboratoire).
+Types immuables (data classes) et énumérations : `Pos`, `Tile`, `GameMap`, `Unit`, `Weapon`, `Objective`, `MissionRequest`, `GeneratedMission`, `UnitReport`, `ActionResult`, `BattleState`, ainsi que `Faction` (Arche humaine, Essaim du Voile, Légion Cendrée), `UnitClass` (12 classes) et `EnemyArchetype` (14 archétypes). L'extension partagée `EnemyArchetype.isBoss` identifie les trois boss de faction : Colosse du Voile, Goliath de l'Arche et Seigneur des Cendres. `Faction` porte ses libellés d'interface (nom, doctrine, base, laboratoire).
 
 - `DeterministicRng` : générateur xorshift64* à état explicite, sans dépendance système. Toute génération ou tout tirage passe par une graine dérivée, ce qui rend les parties reproductibles.
 - `GameMap.tileAt`/`get` encapsule l'accès aux tuiles ; `coverBonus(target, attacker)` retourne 0, 20 ou 35 selon le type de couvert et l'orientation de l'attaque.
@@ -50,7 +50,7 @@ val engine = BattleEngine.create(mission, squad, doctrine)
 
 `BattleState` contient la carte, les unités, les objectifs, la zone d'extraction, le tour, la phase, le journal borné (80 entrées), la graine et la raison de fin. L'API publique couvre :
 
-- consultation : `unit`, `unitAt`, `livingUnits`, `reports`, `hitChance`, `hitChanceFrom`, `canShootAt`, `coverFor`, `hasLineOfSight`, `consumeLastShot` (dernier `ShotEvent` pour l'animation) ;
+- consultation : `unit`, `unitAt`, `livingUnits`, `reports`, `hitChance`, `hitChanceFrom`, `canShootAt`, `coverFor`, `hasLineOfSight`, `consumeShotEvents` (file chronologique des `ShotEvent` pour les animations) ;
 - déplacement : `reachableTiles` (Dijkstra borné par le budget de PA et la mobilité), `moveUnit`, `endUnitTurn` ;
 - combat : `shoot`, `shootObjective`, `overwatch`, `hunker`, `hide`, `useAbility`, `interact`, `interactionTarget` (cible de piratage/sabotage à portée : terminal non piraté prioritaire, sinon relais actif ; sert de source unique au moteur et à l'interface) ;
 - tour ennemi : `endPlayerTurn`, `nextEnemy`, `runNextEnemyAction`, `resolveEnemyTurn` ;
@@ -62,6 +62,8 @@ Règles structurantes :
 - bornes de chances de toucher : `clampInt(total, 5, 95)` ;
 - cible cachée : chance nulle au-delà de 2 cases ;
 - un tir manqué endommage le meilleur couvert destructible adjacent côté attaquant ;
+- grenade : portée 5, rayon 1 (3×3) ou 2 (5×5) après recherche, 4 dégâts + bonus de doctrine, armure de la cible réduite de 1, bouclier adaptatif appliqué au premier coup ; toutes les unités vivantes du rayon sont touchées sauf le lanceur, alliés compris, mais seules les éliminations hostiles sont créditées ; décor et relais endommagés sans ligne de vue ;
+- visée stable : +25 au prochain tir, y compris `shootObjective`, puis consommation ; nano-réparation : refus explicite si l'allié est déjà au maximum de ses PV, sans consommer charge ni PA ;
 - objectif `SABOTAGE` : victoire seulement si au moins un relais existe et que tous sont détruits ;
 - `EXTRACTION` : terminal piraté puis toute l'escouade vivante dans la zone ;
 - `SURVIVE` : nombre de tours configuré ;
@@ -69,14 +71,14 @@ Règles structurantes :
 
 Les résultats d'action sont des `ActionResult(success, message)` en français, destinés à l'interface.
 
-Chaque tir résolu (`shoot`, `shootObjective` ou tir d'alerte déclenché par `moveUnit` / `runNextEnemyAction`) dépose un `ShotEvent` lisible via `consumeLastShot()` : identifiant et camp du tireur, positions de départ et de cible, touche, critique, dégâts, cible éliminée, coup absorbé par un bouclier et cible d'objectif (relais). L'événement est un simple compte rendu de présentation : il ne modifie aucune règle et l'état est déjà à jour quand l'interface le consomme. Seul le dernier tir est conservé ; la lecture le remet à `null`.
+Chaque tir résolu (`shoot`, `shootObjective` ou tir d'alerte déclenché par `moveUnit` / `runNextEnemyAction`) ajoute un `ShotEvent` à une `ArrayDeque`. `consumeShotEvents()` retourne tous les tirs dans l'ordre chronologique puis vide la file : identifiant et camp du tireur, positions de départ et de cible, touche, critique, dégâts, cible éliminée, coup absorbé par un bouclier et cible d'objectif (relais). Plusieurs réactions d'Overwatch pendant un même déplacement sont donc toutes conservées. L'événement est un simple compte rendu de présentation : il ne modifie aucune règle et l'état est déjà à jour quand l'interface le consomme.
 
 ### MissionGenerator
 
 - `seedFor(runSeed, missionIndex, attempt)` dérive une graine stable par mission et par tentative.
 - `generate(request)` construit une carte selon le biome (station, colonie, ruche), vérifie la connexité par BFS 4 directions, réserve des zones de déploiement 3×3, place les ennemis dans la moitié droite à distance minimale de l'escouade, les objectifs côté adverse, les couverts destructibles et les barils.
 - Les objectifs dépendent du type de mission : relais destructibles, terminaux non destructibles, zone d'extraction, tours de survie.
-- Les spawns ennemis respectent la faction, la densité, la difficulté et les contraintes d'archétype : Colosse du Voile ou Goliath de l'Arche unique et jamais promu élite, Spectres et Ombres de l'Arche cachés, aucun mélange inter-factions. `UnitCatalog.enemyUnit` unifie le traitement des deux boss (`eliteActive = elite && !boss`).
+- Les spawns ennemis respectent la faction, la densité, la difficulté et les contraintes d'archétype : chaque faction possède son propre boss (Colosse du Voile, Goliath de l'Arche ou Seigneur des Cendres), unique et jamais promu élite ; Spectres et Ombres de l'Arche sont cachés ; aucun mélange inter-factions. `UnitCatalog.enemyUnit` unifie le traitement des trois boss via `isBoss` (`eliteActive = elite && !boss`).
 - La génération est déterministe : même `MissionRequest` ⇒ même `GeneratedMission`.
 
 ### EnemyAi
@@ -87,7 +89,7 @@ Chaque tir résolu (`shoot`, `shootObjective` ou tir d'alerte déclenché par `m
 2. pour chaque case, évalue les cibles tirables (chances, dégâts moyens, bonus d'élimination, rôle, PV, distance) ;
 3. évalue la survie (couverture, exposition aux lignes de vue adverses, barils proches) et l'accès aux objectifs ;
 4. choisit le meilleur couple action/déplacement, en découpant le trajet en au plus deux tronçons ;
-5. gère les cas particuliers : grenade du Colosse du Voile ou du Goliath de l'Arche avec rayon réel (`usesHeavyGrenade`), sabotage des relais, pas de piratage du terminal d'extraction, Spectre ou Ombre de l'Arche blessés qui se cachent (`isStealthArchetype`), Overwatch si couverture ≥ 20, accroupi sous 35 % de PV, sinon fin de tour.
+5. gère les cas particuliers : grenade des trois boss avec rayon réel (`isBoss`), sans jamais inclure un allié dans la zone, sabotage des relais, pas de piratage du terminal d'extraction, Spectre ou Ombre de l'Arche blessés qui se cachent (`isStealthArchetype`), Overwatch si couverture ≥ 20, accroupi sous 35 % de PV, sinon fin de tour.
 
 L'IA est encapsulée dans un `try/catch` de sécurité : une erreur inattendue retombe sur `endUnitTurn` plutôt que de bloquer la partie. Elle est déterministe et n'accède à aucune information cachée au joueur.
 
@@ -132,7 +134,7 @@ La configuration d'escarmouche propose les trois factions ennemies (`Faction.val
 - confirmation en deux appuis pour les capacités de zone ;
 - chaque tuile affiche l'effet chiffré de l'action ou, si elle est indisponible, la raison exacte ; la tuile active devient ANNULER ;
 - boucle ennemie asynchrone : délai initial de 520 ms, 430 ms par action, chaque action appelant `EnemyAi.takeAction` via `runNextEnemyAction` ;
-- after-action : `afterActionResult` consomme `engine.consumeLastShot()` ; s'il existe, `shotAnimating` verrouille les tuiles (« Tir en cours… »), `mapView.animateShot(shot)` joue l'animation 650 ms puis la suite (boucle ennemie ou résultat) reprend. Les tirs ennemis déclenchent la même animation avant `ENEMY_SHOT_PAUSE_MS` ;
+- after-action : `afterActionResult` consomme `engine.consumeShotEvents()` ; si des tirs existent, `shotAnimating` verrouille les tuiles (« Tir en cours… »), `mapView.animateShots(shots)` enchaîne chaque animation de 650 ms dans l'ordre puis la suite (boucle ennemie ou résultat) reprend. Les tirs ennemis suivent la même séquence avant `ENEMY_SHOT_PAUSE_MS` ; `dispose()` et `showOutcome()` vident la file et annulent l'animation en cours ;
 - overlay d'aide de combat (`showBattleGuide`) : même contenu `GuideContent.build()` que le guide du menu, bouton `btn_guide_close`, disponible uniquement pendant le tour du joueur ;
 - overlays de victoire/défaite et de confirmation d'abandon (toute animation résiduelle est annulée dans `showOutcome`) ;
 - nettoyage des callbacks `Handler` et de l'animation de tir à la destruction de la vue.
@@ -150,7 +152,7 @@ Vue Canvas custom :
 - calcule la géométrie à partir des dimensions de la vue et de la carte ;
 - gère les appuis tactiles et remonte `onCellTap(Pos)` ; les appuis sont ignorés pendant l'animation de tir ;
 - affiche la légende, les badges de chances de toucher (y compris pour une cible cachée ciblable à courte portée), la zone de grenade et le centre de capacité ;
-- `animateShot(ShotEvent, onFinished)` : `ValueAnimator` de 650 ms (interpolateur linéaire) ; `drawShot` trace le flash de bouche (p < 0,22), le trait lumineux du tireur vers la cible, l'onde de choc et les éclats d'impact, puis le libellé de résultat (RATÉ, BOUCLIER, ÉLIMINÉ, CRITIQUE -X, -X PV, RELAIS -X, RELAIS DÉTRUIT) ; `cancelShotAnimation()` interrompt proprement l'animation (détachement, fin de bataille, abandon).
+- `animateShot(ShotEvent, onFinished)` : `ValueAnimator` de 650 ms (interpolateur linéaire) ; `animateShots(List<ShotEvent>, onFinished)` enchaîne les tirs dans l'ordre chronologique, notamment plusieurs Overwatch ; `drawShot` trace le flash de bouche (p < 0,22), le trait lumineux du tireur vers la cible, l'onde de choc et les éclats d'impact, puis le libellé de résultat (RATÉ, BOUCLIER, ÉLIMINÉ, CRITIQUE -X, -X PV, RELAIS -X, RELAIS DÉTRUIT) ; `cancelShotAnimation()` interrompt proprement l'animation (détachement, fin de bataille, abandon). Le rayon de rendu de tous les boss est partagé via `isBoss` (0,39 contre 0,31/0,35 pour les autres unités).
 
 ### Persistance (`data/CampaignStore.kt`)
 

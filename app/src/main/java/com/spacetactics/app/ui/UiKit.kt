@@ -58,7 +58,7 @@ fun classAccent(cls: UnitClass?): Int = when (cls) {
 
 fun enemyAccent(archetype: EnemyArchetype?): Int = when (archetype) {
     EnemyArchetype.SPECTER, EnemyArchetype.HUMAN_SPEC_OPS -> Palette.VIOLET
-    EnemyArchetype.COLOSSUS, EnemyArchetype.HUMAN_COMMANDER,
+    EnemyArchetype.COLOSSUS, EnemyArchetype.HUMAN_COMMANDER, EnemyArchetype.CINDER_COMMANDER,
     EnemyArchetype.LEGION_SNIPER, EnemyArchetype.HUMAN_SNIPER -> Palette.AMBER
     EnemyArchetype.LEGION_HEAVY, EnemyArchetype.HUMAN_HEAVY -> Color.rgb(255, 135, 84)
     else -> Palette.RED

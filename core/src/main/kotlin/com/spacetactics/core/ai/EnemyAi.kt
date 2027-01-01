@@ -12,6 +12,7 @@ import com.spacetactics.core.model.Team
 import com.spacetactics.core.model.TileType
 import com.spacetactics.core.model.Unit
 import com.spacetactics.core.model.UnitClass
+import com.spacetactics.core.model.isBoss
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -113,7 +114,7 @@ object EnemyAi {
         }
 
         // --- Action principale depuis la position réelle ---------------------------------
-        // Colosse ou Goliath : grenade dès qu'elle touche au moins 2 joueurs ou 1 joueur + du décor.
+        // Boss de faction : grenade dès qu'elle touche au moins 2 joueurs ou 1 joueur + du décor.
         if (usesHeavyGrenade(mover.archetype) &&
             mover.ability == AbilityType.FRAG_GRENADE &&
             mover.abilityCharges > 0
@@ -383,8 +384,7 @@ object EnemyAi {
         return if (count == 0) 0.0 else total / count
     }
 
-    private fun usesHeavyGrenade(archetype: EnemyArchetype?): Boolean =
-        archetype == EnemyArchetype.COLOSSUS || archetype == EnemyArchetype.HUMAN_COMMANDER
+    private fun usesHeavyGrenade(archetype: EnemyArchetype?): Boolean = archetype?.isBoss == true
 
     private fun isStealthArchetype(archetype: EnemyArchetype?): Boolean =
         archetype == EnemyArchetype.SPECTER || archetype == EnemyArchetype.HUMAN_SPEC_OPS
@@ -416,7 +416,7 @@ object EnemyAi {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Grenade du Colosse
+    // Grenade des boss de faction
     // ---------------------------------------------------------------------------------------------
 
     private fun bestGrenade(
@@ -478,7 +478,9 @@ object EnemyAi {
                     ally.alive && ally.team == unit.team && ally.id != unit.id &&
                         ally.pos.chebyshevTo(center) <= radius
                 }
-                score -= alliesInZone * 4.0
+                // Friendly fire : la grenade blesse les deux camps. Un allié dans la zone
+                // interdit le tir (le lanceur, lui, est toujours épargné).
+                if (alliesInZone > 0) continue
                 if (best == null || score > best.score) {
                     best = GrenadeChoice(center, score, playersHit, decorHit)
                 }

@@ -322,6 +322,65 @@ class EnemyAiTest {
     }
 
     @Test
+    fun cinderCommanderUsesFragGrenadeOnACluster() {
+        val w = 12
+        val h = 8
+        val tiles = openTiles(w, h)
+        val p1 = Pos(3, 4)
+        val p2 = Pos(4, 4)
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(p1, p2),
+            enemies = listOf(EnemySpawn(EnemyArchetype.CINDER_COMMANDER, Pos(7, 4)))
+        )
+        val engine = BattleEngine.create(
+            m,
+            squad(UnitClass.ASSAULT, UnitClass.ASSAULT),
+            seed = 51L,
+            doctrine = SquadBonuses(grenadeRadiusBonus = 3, grenadeDamageBonus = 5)
+        )
+        engine.endPlayerTurn()
+        val commander = engine.livingUnits(Team.ENEMY).single()
+        assertEquals(1, commander.abilityCharges)
+        assertEquals("Seigneur des Cendres", commander.name)
+
+        EnemyAi.takeAction(engine, commander)
+
+        assertEquals("la grenade cendrée a été consommée", 0, commander.abilityCharges)
+        assertTrue(engine.state.log.any { it.contains("grenade") })
+        for (p in engine.livingUnits(Team.PLAYER)) {
+            assertEquals("la doctrine du joueur ne renforce pas la grenade ennemie", p.maxHp - 4, p.hp)
+        }
+    }
+
+    @Test
+    fun bossGrenadeIsRefusedWhenAnAllyWouldBeInTheBlast() {
+        val w = 12
+        val h = 8
+        val tiles = openTiles(w, h)
+        val allyPos = Pos(4, 4)
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(Pos(3, 4), Pos(5, 4)),
+            enemies = listOf(
+                EnemySpawn(EnemyArchetype.CINDER_COMMANDER, Pos(7, 4)),
+                EnemySpawn(EnemyArchetype.LEGION_MERC, allyPos)
+            )
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT, UnitClass.ASSAULT), seed = 51L)
+        engine.endPlayerTurn()
+        val commander = engine.livingUnits(Team.ENEMY).single { it.archetype == EnemyArchetype.CINDER_COMMANDER }
+        val ally = engine.livingUnits(Team.ENEMY).single { it.archetype == EnemyArchetype.LEGION_MERC }
+
+        EnemyAi.takeAction(engine, commander)
+
+        assertEquals("aucune grenade ne doit inclure un allié dans son rayon", 1, commander.abilityCharges)
+        assertFalse(engine.state.log.any { it.contains("grenade") })
+        assertEquals("l'allié n'est pas blessé", ally.maxHp, ally.hp)
+        assertEquals(allyPos, ally.pos)
+    }
+
+    @Test
     fun colossusGrenadeIgnoresPlayerDoctrineAndKeepsRadiusOne() {
         val w = 12
         val h = 8

@@ -27,8 +27,8 @@ Cette mise à jour transforme Space Tactics en trois campagnes distinctes dans u
 
 - **Trois campagnes complètes** : Arche humaine, Essaim du Voile ou Légion Cendrée. Chacune propose 8 opérations, 4 classes jouables, 10 technologies, une base et un laboratoire à son nom, une doctrine propre et sa fin scénarisée.
 - **Trois façons de jouer** : l'Arche humaine est polyvalente et équilibrée. L'Essaim du Voile privilégie la science et le xénon : en Recrue et en Vétéran, il peut financer une technologie racine dès le départ. La Légion Cendrée accumule crédits et alliages, mais doit gagner une première mission avant sa première recherche. En Recrue, l'Arche humaine peut aussi financer sa technologie racine la moins chère immédiatement.
-- **De nouveaux adversaires** : les forces de l'Arche humaine peuvent désormais être combattues, avec cinq archétypes humains inédits. Les campagnes de l'Essaim et de la Légion vous opposent notamment à l'Ombre de l'Arche camouflée et au Goliath de l'Arche, un commandant lourd équipé de grenades.
-- **Un arsenal élargi** : 12 classes jouables, 30 technologies et 13 archétypes ennemis répartis sur 3 factions. Chaque escouade ne recrute que les classes de sa faction et ne recherche que ses propres technologies.
+- **De nouveaux adversaires** : les forces de l'Arche humaine peuvent désormais être combattues, avec cinq archétypes humains inédits. Chaque faction adverse possède son propre boss : Colosse du Voile, Goliath de l'Arche ou Seigneur des Cendres, un commandant lourd équipé de grenades.
+- **Un arsenal élargi** : 12 classes jouables, 30 technologies et 14 archétypes ennemis répartis sur 3 factions. Chaque escouade ne recrute que les classes de sa faction et ne recherche que ses propres technologies.
 - **Escarmouche enrichie** : choisissez l'Arche humaine, l'Essaim du Voile ou la Légion Cendrée comme faction ennemie.
 - **Sauvegardes conservées** : les parties de la version 1.0.0 sont converties automatiquement au chargement.
 
@@ -57,8 +57,8 @@ Cette mise à jour transforme Space Tactics en trois campagnes distinctes dans u
 - 4 types d'objectifs : élimination, sabotage de relais, extraction après piratage d'un terminal, survie en siège.
 - 3 biomes générés procéduralement : station orbitale, colonie, ruche xénobiotique.
 - 3 difficultés (Recrue, Vétéran, Cauchemar) qui modulent ressources de départ, nombre d'hostiles et puissance ennemie.
-- 3 factions adverses : Arche humaine (soldats, lourds, snipers, ombres et commandant), Essaim du Voile (créatures et troupes du vide) et Légion Cendrée (mercenaires, lourds, snipers). Une campagne n'oppose jamais une faction à elle-même.
-- 13 archétypes ennemis, dont un Colosse du Voile ou un Goliath de l'Arche (commandant) pouvant apparaître en unique par mission, et des unités furtives camouflées (Spectre, Ombre de l'Arche).
+- 3 factions adverses : Arche humaine (soldats, lourds, snipers, ombres et commandant Goliath), Essaim du Voile (créatures, troupes du vide et Colosse) et Légion Cendrée (mercenaires, lourds, snipers et Seigneur des Cendres). Une campagne n'oppose jamais une faction à elle-même.
+- 14 archétypes ennemis, dont un boss propre à chaque faction — Colosse du Voile, Goliath de l'Arche ou Seigneur des Cendres — pouvant apparaître en unique par mission, et des unités furtives camouflées (Spectre, Ombre de l'Arche).
 - Rapport de mission détaillé par opérateur (survie, éliminations, XP, montée de niveau).
 - En cas de défaite, l'escouade est conservée et l'assaut suivant bénéficie d'un renseignement affiné (un hostile en moins, nouveau terrain).
 - Sauvegarde automatique après chaque bataille et chaque action de base ; fin de campagne et rapport de victoire propres à chaque faction.
@@ -96,7 +96,7 @@ L'IA n'est pas un script de patrouille : chaque hostile planifie son tour à par
 - Évaluation des cibles : chances de toucher, dégâts attendus, bonus d'élimination, rôle de l'unité, PV, distance.
 - Choix du meilleur emplacement parmi les cases atteignables : couverture, exposition aux lignes de vue, proximité des barils, accès aux objectifs.
 - Déplacement en un ou deux tronçons sans dépasser la mobilité.
-- Comportements spécialisés : sabotage des relais, grenade de zone du Colosse et du Goliath de l'Arche avec rayon réel, Spectre ou Ombre blessée qui se cache, Overwatch quand la couverture est suffisante, posture accroupie sous 35 % de PV.
+- Comportements spécialisés : sabotage des relais, grenade de zone des trois boss (Colosse du Voile, Goliath de l'Arche, Seigneur des Cendres) avec rayon réel et exclusion des zones incluant un allié, Spectre ou Ombre blessée qui se cache, Overwatch quand la couverture est suffisante, posture accroupie sous 35 % de PV.
 - Priorisation des rôles de soutien et de désignation, y compris les classes xeno et cendrées (Tisseur, Sapeur, Traqueur, Pillard).
 - Aucune triche : l'IA utilise les mêmes règles de portée, de couverture et de ligne de vue que le joueur.
 - Déterministe pour une graine donnée, ce qui rend les parties reproductibles et testables.
@@ -125,9 +125,9 @@ L'IA n'est pas un script de patrouille : chaque hostile planifie son tour à par
 | Accroupi (Hunker) | +20 défense, lève camouflage et Overwatch, coûte 1 PA |
 | Overwatch | Réaction au premier déplacement ennemi à vue ; −10 au tir ; consomme le tir |
 | Camouflage | Cible non ciblable au-delà de 2 cases ; révélé par un tir ou certaines actions |
-| Visée stable | +25 au tir suivant |
+| Visée stable | +25 au tir suivant, relais compris, puis consommé (touché ou manqué) |
 | Marquage | +20 au tir (plus bonus de doctrine) pendant 2 rounds |
-| Grenade frag | Portée 5, rayon 2, 4 dégâts, détruit le décor, pas besoin de ligne de vue |
+| Grenade frag | Portée 5, rayon 1 (3×3) ou 2 (5×5) après recherche ; 4 dégâts + bonus de doctrine ; armure −1 ; touche toutes les unités vivantes sauf le lanceur, alliés compris ; détruit le décor ; pas de ligne de vue |
 | Baril explosif | Explose au contact des dégâts, rayon 2, dégâts aux unités, au décor et aux relais, chaînes plafonnées |
 | Bornes de toucher | Toujours entre 5 % et 95 % |
 | Victoire SABOTAGE | Tous les relais détruits (au moins un relais présent) |
@@ -296,7 +296,7 @@ Le générateur `MissionGenerator` repose sur un RNG déterministe (xorshift64*)
 - une zone d'extraction de 3×3 pour les missions d'extraction ;
 - des couverts destructibles, des barils explosifs et un décor varié selon le biome ;
 - des Spectres et Ombres de l'Arche camouflés uniquement quand l'archétype le prévoit ;
-- un unique Colosse du Voile ou Goliath de l'Arche au maximum par mission, jamais promu élite ;
+- un unique boss propre à la faction — Colosse du Voile, Goliath de l'Arche ou Seigneur des Cendres — au maximum par mission, jamais promu élite ;
 - une composition adaptée à la faction adverse choisie, sans jamais mélanger les archétypes de factions différentes.
 
 Deux parties avec la même graine sont identiques ; deux graines différentes produisent un terrain, des hostiles et un briefing différents.
@@ -349,7 +349,7 @@ SpaceTactic/
 Principes directeurs :
 
 - Toute la logique de jeu vit dans `:core`, testable sur JVM sans émulateur.
-- `:app` ne fait que de la présentation et de la persistance ; aucun calcul de règle n'y est dupliqué. Chaque tir résolu produit un `ShotEvent` dans `:core` (tireur, cible, touche, critique, dégâts, bouclier, élimination, objectif) que l'interface consomme pour jouer l'animation sur le plateau.
+- `:app` ne fait que de la présentation et de la persistance ; aucun calcul de règle n'y est dupliqué. Chaque tir résolu ajoute un `ShotEvent` dans `:core` (tireur, cible, touche, critique, dégâts, bouclier, élimination, objectif). `consumeShotEvents()` fournit toute la file dans l'ordre chronologique et l'interface enchaîne les animations sur le plateau, y compris plusieurs Overwatch pendant un même déplacement.
 - Le guide « TUTORIEL & LÉGENDE » est construit par `GuideUi.kt` et partagé entre l'écran du menu et l'aide en bataille.
 - L'état de bataille est une structure de données sérialisable et déterministe pour une graine donnée.
 - Le codec de sauvegarde est versionné (v2), valide la faction, les classes du roster et les technologies de la faction, borne les valeurs numériques et rejette les données corrompues sans planter ; une sauvegarde v1 sans faction est migrée automatiquement vers l'Arche humaine.
@@ -402,11 +402,11 @@ L'émulateur doit être en paysage (ou en rotation automatique) ; l'activité im
 
 | Niveau | Ce qui est couvert | Volume |
 |---|---|---|
-| Unitaires `:core` | Règles de bataille, couverture, tirs, overwatch et bonus de doctrine joueur, camouflage, capacités, bouclier adaptatif à absorption partielle, grenades (rayon, dégâts, doctrine joueur uniquement, décor et relais), explosions en chaîne, objectifs, interactions réservées aux opérateurs, génération, IA (dont commandant et ombre humains, défense SABOTAGE), campagnes des 3 factions, arbres technologiques, doctrines, recrutement, économie | 143 tests |
+| Unitaires `:core` | Règles de bataille, couverture, tirs, overwatch et bonus de doctrine joueur, camouflage, capacités, bouclier adaptatif à absorption partielle, grenades (rayon, dégâts, doctrine joueur uniquement, décor et relais, friendly fire), explosions en chaîne, nano-réparation, file de tirs de réaction, objectifs, interactions réservées aux opérateurs, génération, IA (dont commandant et ombre humains, boss cendré, défense SABOTAGE, exclusion des alliés), campagnes des 3 factions, arbres technologiques, doctrines, recrutement, économie | 149 tests |
 | Intégration `:core` | Parcours complet des 8 missions de l'Arche avec génération et IA réelles, parcours complet des campagnes Essaim du Voile et Légion Cendrée, reprise après défaite, effet des améliorations et recherches, escarmouche paramétrée | 5 tests |
 | Unitaires `:app` | Codec de sauvegarde JSON : aller-retour des 3 factions, version, migration v1, faction ou roster étrangers rejetés, recherches filtrées, données invalides, bornage, collisions d'identifiants ; géométrie de la grille du plateau | 16 tests |
 | Instrumentés E2E `:app` | Parcours campagne humaine complet (menu → tutoriel & légende → QG → onglets → briefing → bataille → aide de combat → ciblage → tour ennemi → abandon → persistance), parcours des campagnes Essaim du Voile et Légion Cendrée (sélection de faction → arbre de recherche propre → classe propre → persistance), lancement/abandon d'escarmouche, extraction de bout en bout sur le plateau réel (`onCellTap` : piratage du terminal, sabotage du relais via `btn_interact`, zone d'extraction, victoire) et combat ÉLIMINATION sur le plateau réel (sélection d'unité, déplacement, `btn_attack`, choix de la cible, victoire) | 6 tests |
-| Mutation `:core` | 24 régressions volontaires sur couverts, visée, camouflage, grenades, explosions, XP, coûts, caserne, génération, doctrine (bonus d'alerte joueur, rayon et dégâts de grenade joueur uniquement, décor/relais), bouclier adaptatif, recrutement par faction, interaction d'objectif réservée aux opérateurs et IA défensive SABOTAGE (relais direct et barils en chaîne) | 24 mutants |
+| Mutation `:core` | 32 régressions volontaires sur couverts, visée, camouflage, friendly fire, crédit des éliminations, file de tirs, nano-réparation, grenades, explosions, XP, coûts, caserne, génération, boss, doctrine (bonus d'alerte joueur, rayon et dégâts de grenade joueur uniquement, décor/relais), bouclier adaptatif, recrutement par faction, interaction d'objectif réservée aux opérateurs, IA défensive SABOTAGE (relais direct et barils en chaîne) et exclusion des alliés | 32 mutants |
 
 Les tests de mutation sont déterministes, restaurés systématiquement (`finally`) et produisent `build/reports/mutation/mutation-report.{json,md}`. La CI échoue si un mutant survit ou si une cible de mutation a disparu.
 
@@ -479,7 +479,7 @@ Cette version 1.2.0 ajoute le tutoriel et la légende, les explications d'action
 
 ### Qualité, tests et performance
 
-- La couverture automatisée comprend 143 tests unitaires `:core`, 5 tests d'intégration de campagne, 16 tests unitaires `:app`, 6 parcours E2E instrumentés et 24 mutants ciblés. Les tests de mutation ne couvrent qu'un échantillon volontaire du moteur, pas l'ensemble du code.
+- La couverture automatisée comprend 149 tests unitaires `:core`, 5 tests d'intégration de campagne, 16 tests unitaires `:app`, 6 parcours E2E instrumentés et 32 mutants ciblés. Les tests de mutation ne couvrent qu'un échantillon volontaire du moteur, pas l'ensemble du code.
 - Les E2E tournent sur un émulateur API 36 sans interface et couvrent six parcours critiques (campagne humaine complète, arbres de recherche et classes propres aux campagnes Essaim du Voile et Légion Cendrée, escarmouche, extraction de bout en bout sur le plateau réel et combat ÉLIMINATION sur le plateau réel), pas chaque écran, chaque mission ni chaque combinaison de difficulté. Sur cet environnement, les clics sur les boutons sont appliqués directement aux vues afin d'éviter que SystemUI (barre des tâches, volet) ne capte l'injection tactile ; les scénarios de plateau (extraction et combat) passent en revanche par de vrais événements tactiles `MotionEvent` DOWN/UP sur le Canvas (`onCellTap`). L'ergonomie réelle des gestes et la précision tactile ne sont donc pas validées par la CI.
 - Aucun test de performance, de consommation batterie, de mémoire ou de tenue sur session longue (plusieurs heures) n'est automatisé ; le jeu n'a pas été profilé sur une large gamme d'appareils bas de gamme.
 - Le contrôle qualité continu repose sur la CI, le lint, les tests et CodeQL ; aucun audit de sécurité externe ni test d'intrusion n'a été réalisé.

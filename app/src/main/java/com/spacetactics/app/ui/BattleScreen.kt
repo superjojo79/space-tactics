@@ -188,7 +188,9 @@ class BattleScreen(
 
     fun dispose() {
         disposed = true
+        shotAnimating = false
         handler.removeCallbacksAndMessages(null)
+        engine.consumeShotEvents()
         mapView.cancelShotAnimation()
     }
 
@@ -708,11 +710,11 @@ class BattleScreen(
             }
             Mode.TARGET -> "Choisissez une cible cerclée : le pourcentage inclut couvert, distance et bonus. Un tir raté peut user le couvert."
             Mode.GRENADE -> if (grenadeCenter == null) {
-                "Grenade : zone d'1 case, ${4 + engine.state.doctrine.grenadeDamageBonus} DGT, détruit le décor. Touchez une case à portée pour viser."
+                "Grenade : zone d'1 case, ${4 + engine.state.doctrine.grenadeDamageBonus} DGT, alliés compris sauf le lanceur, détruit le décor. Touchez une case à portée pour viser."
             } else {
                 "Grenade : touchez à nouveau la zone ambre pour confirmer."
             }
-            Mode.REPAIR -> "Nano-réparation : choisissez un allié blessé surligné en vert (portée 6 cases)."
+            Mode.REPAIR -> "Nano-réparation : choisissez un allié blessé surligné en vert (portée 6 cases). Un allié au maximum de ses PV est refusé."
             Mode.MARK -> "Marquage : choisissez un hostile surligné en violet (portée 9, ligne de vue). +20 visée pendant 2 tours."
         }
     }
@@ -723,7 +725,7 @@ class BattleScreen(
             "Zone 1 case · $damage DGT\nDétruit le décor"
         }
         AbilityType.STEADY_AIM -> "+25 visée au prochain tir\nTermine l'unité"
-        AbilityType.NANO_REPAIR -> "Soigne un allié à 6 cases\nTermine l'unité"
+        AbilityType.NANO_REPAIR -> "Allié blessé à 6 cases\nTermine l'unité"
         AbilityType.MARK_TARGET -> "+20 visée contre la cible\nPendant 2 tours"
     }
 
@@ -795,7 +797,11 @@ class BattleScreen(
             Mode.REPAIR -> {
                 val cells = HashSet<Pos>()
                 for (ally in engine.livingUnits(Team.PLAYER)) {
-                    if (ally.id != selected.id && ally.pos.chebyshevTo(selected.pos) <= 6) cells += ally.pos
+                    if (ally.id != selected.id && ally.hp < ally.maxHp &&
+                        ally.pos.chebyshevTo(selected.pos) <= 6
+                    ) {
+                        cells += ally.pos
+                    }
                 }
                 mapView.abilityCells = cells
                 mapView.abilityTint = Palette.GREEN
@@ -889,6 +895,13 @@ class BattleScreen(
             }
             Mode.REPAIR, Mode.MARK -> {
                 if (selected == null) { mode = Mode.MOVE; refresh(); return }
+                if (mode == Mode.REPAIR && occupant != null && occupant.alive && occupant.isPlayer &&
+                    occupant.id != selected.id && occupant.hp >= occupant.maxHp &&
+                    occupant.pos.chebyshevTo(selected.pos) <= 6
+                ) {
+                    showMessage("${occupant.name} est déjà au maximum de ses PV.", false)
+                    return
+                }
                 if (pos in mapView.abilityCells) {
                     val result = engine.useAbility(selected.id, pos)
                     mode = Mode.MOVE
@@ -944,7 +957,7 @@ class BattleScreen(
 
     private fun afterActionResult(result: ActionResult) {
         if (result.message.isNotBlank()) showMessage(result.message, result.success)
-        val shot = engine.consumeLastShot()
+        val shots = engine.consumeShotEvents()
         val complete = {
             when {
                 engine.state.phase == Phase.VICTORY -> showOutcome(true)
@@ -952,11 +965,11 @@ class BattleScreen(
                 else -> refresh()
             }
         }
-        if (shot != null) {
+        if (shots.isNotEmpty()) {
             shotAnimating = true
             refresh()
-            mapView.animateShot(shot) {
-                if (disposed) return@animateShot
+            mapView.animateShots(shots) {
+                if (disposed) return@animateShots
                 shotAnimating = false
                 complete()
             }
@@ -998,14 +1011,14 @@ class BattleScreen(
                 }
                 // Un nouvel élément de journal est plus fiable qu'un message parfois vide.
                 if (engine.state.log.size > before) logLabel.text = engine.state.log.last()
-                val shot = engine.consumeLastShot()
-                if (shot != null) {
+                val shots = engine.consumeShotEvents()
+                if (shots.isNotEmpty()) {
                     shotAnimating = true
                     refresh()
-                    mapView.animateShot(shot) {
+                    mapView.animateShots(shots) {
                         if (disposed || outcomeShown) {
                             shotAnimating = false
-                            return@animateShot
+                            return@animateShots
                         }
                         shotAnimating = false
                         handleEnemyStep(this, ENEMY_SHOT_PAUSE_MS)
@@ -1063,7 +1076,8 @@ class BattleScreen(
     private fun objectiveHitChance(unit: GameUnit, obj: Objective): Int {
         val dist = unit.pos.chebyshevTo(obj.pos)
         val penalty = min(18, 3 * max(0, dist - unit.weapon.optimalRange))
-        return clampInt(80 - penalty, 5, 95)
+        val steadyBonus = if (unit.steadyAim) 25 else 0
+        return clampInt(80 - penalty + steadyBonus, 5, 95)
     }
 
     private fun objectiveCanBeTargeted(unit: GameUnit, obj: Objective): Boolean {
@@ -1082,6 +1096,7 @@ class BattleScreen(
         enemyLoopRunning = false
         shotAnimating = false
         handler.removeCallbacksAndMessages(null)
+        engine.consumeShotEvents()
         mapView.cancelShotAnimation()
         refresh()
 

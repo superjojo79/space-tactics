@@ -34,8 +34,8 @@ object GuideContent {
         root.addSection(context, "Légende du plateau", Palette.AMBER) {
             addView(legendRow(context, "Déplacement", "Cases cyan : destinations accessibles pour 1 PA par case. Le déplacement peut être scindé autour d'une action.", Palette.CYAN))
             addView(legendRow(context, "Ciblage", "Cercle et pourcentage : cible valide et chance de toucher, couvert, distance et bonus compris.", Palette.RED))
-            addView(legendRow(context, "Grenade", "Zone ambre : premier appui pour viser, second pour confirmer. La grenade ne blesse que les hostiles et détruit le décor.", Palette.AMBER))
-            addView(legendRow(context, "Soin", "Allié surligné en vert : cible de la nano-réparation.", Palette.GREEN))
+            addView(legendRow(context, "Grenade", "Zone ambre : premier appui pour viser, second pour confirmer. Toutes les unités vivantes dans la zone sont touchées, alliés compris, sauf le lanceur ; le décor est détruit.", Palette.AMBER))
+            addView(legendRow(context, "Soin", "Allié blessé surligné en vert : cible de la nano-réparation. Un allié au maximum de ses PV est refusé.", Palette.GREEN))
             addView(legendRow(context, "Marquage", "Hostile surligné en violet : cible du marquage, qui donne +20 visée pendant 2 tours.", Palette.VIOLET))
             addView(legendRow(context, "Couvert", "◆ demi-couvert +20 défense · ⬟ couvert lourd +35 · accroupi +20. Un tir raté peut user le couvert voisin.", Palette.CYAN, swatch = true))
             addView(legendRow(context, "Explosifs", "● baril rouge : explosion en chaîne de rayon 2. Murs et caisses destructibles peuvent s'effondrer.", Color.rgb(255, 140, 70), swatch = true))
@@ -46,7 +46,7 @@ object GuideContent {
 
         root.addSection(context, "Actions de combat", Palette.CYAN) {
             addView(bullet(context, "Tirer", "Un seul tir par tour ; il consomme toute l'action. La chance de toucher est affichée avant de tirer. Un tir raté peut endommager le couvert destructible de la cible.", Palette.CYAN))
-            addView(bullet(context, "Capacité", "Une charge au départ (deux au niveau 4 pour certaines classes). Grenade : 4 DGT de base dans une zone d'une case et destruction du décor. Tir calibré : +25 visée au prochain tir. Nano-réparation : soigne un allié à 6 cases. Marquage : +20 visée contre la cible pendant 2 tours.", Palette.AMBER))
+            addView(bullet(context, "Capacité", "Une charge au départ (deux au niveau 4 pour certaines classes). Grenade : 4 DGT de base dans une zone d'une case (3×3), toutes unités sauf le lanceur, alliés compris, et destruction du décor ; rayon 2 (5×5) après recherche. Tir calibré : +25 visée au prochain tir, y compris sur un relais. Nano-réparation : soigne un allié blessé à 6 cases, refus à PV max. Marquage : +20 visée contre la cible pendant 2 tours.", Palette.AMBER))
             addView(bullet(context, "Alerte", "Termine l'unité. Tire automatiquement sur le premier hostile qui se déplace à vue, avec −10 au tir. Exige de ne pas avoir déjà tiré.", Palette.CYAN))
             addView(bullet(context, "À couvert", "Termine l'unité. Accroupi jusqu'au prochain tour : +20 défense.", Palette.AMBER))
             addView(bullet(context, "Camouflage", "Termine l'unité. Impossible si un ennemi vous voit. Hors de vue, vous n'êtes plus ciblable au-delà de 2 cases.", Palette.VIOLET))

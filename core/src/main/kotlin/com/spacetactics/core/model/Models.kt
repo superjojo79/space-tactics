@@ -25,8 +25,18 @@ enum class EnemyArchetype {
     LARVA, VOID_TROOPER, SENTINEL, SPECTER,
     LEGION_MERC, LEGION_HEAVY, LEGION_SNIPER,
     COLOSSUS,
+    CINDER_COMMANDER,
     HUMAN_TROOPER, HUMAN_HEAVY, HUMAN_SNIPER, HUMAN_SPEC_OPS, HUMAN_COMMANDER
 }
+
+/**
+ * Boss de faction : jamais promu élite, grenade lourde et rendu agrandi.
+ * Source unique de vérité partagée par le catalogue, la génération, l'IA et le rendu.
+ */
+val EnemyArchetype.isBoss: Boolean
+    get() = this == EnemyArchetype.COLOSSUS ||
+        this == EnemyArchetype.HUMAN_COMMANDER ||
+        this == EnemyArchetype.CINDER_COMMANDER
 
 enum class Faction(
     val label: String,

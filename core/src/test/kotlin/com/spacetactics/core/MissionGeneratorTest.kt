@@ -13,6 +13,7 @@ import com.spacetactics.core.model.ObjectiveKind
 import com.spacetactics.core.model.ObjectiveType
 import com.spacetactics.core.model.Pos
 import com.spacetactics.core.model.TileType
+import com.spacetactics.core.model.isBoss
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -136,7 +137,7 @@ class MissionGeneratorTest {
             assertFalse("ennemi pas dans la zone d'extraction", p in mission.extractionZone)
             val expectedHidden = enemy.archetype == EnemyArchetype.SPECTER || enemy.archetype == EnemyArchetype.HUMAN_SPEC_OPS
             assertEquals("hidden uniquement pour SPECTER ou HUMAN_SPEC_OPS", expectedHidden, enemy.hidden)
-            if (enemy.archetype == EnemyArchetype.COLOSSUS || enemy.archetype == EnemyArchetype.HUMAN_COMMANDER) assertFalse(enemy.elite)
+            if (enemy.archetype.isBoss) assertFalse(enemy.elite)
         }
         val elites = mission.enemySpawns.count { it.elite }
         assertTrue("élites <= 25%", elites <= mission.enemySpawns.size / 4)
@@ -337,7 +338,19 @@ class MissionGeneratorTest {
     @Test
     fun compositionsRespectFactionRulesElitesAndRoster() {
         val voidTypes = setOf(EnemyArchetype.LARVA, EnemyArchetype.VOID_TROOPER, EnemyArchetype.SENTINEL, EnemyArchetype.SPECTER)
-        val cinderTypes = setOf(EnemyArchetype.LEGION_MERC, EnemyArchetype.LEGION_HEAVY, EnemyArchetype.LEGION_SNIPER)
+        val cinderTypes = setOf(
+            EnemyArchetype.LEGION_MERC,
+            EnemyArchetype.LEGION_HEAVY,
+            EnemyArchetype.LEGION_SNIPER,
+            EnemyArchetype.CINDER_COMMANDER
+        )
+        val humanTypes = setOf(
+            EnemyArchetype.HUMAN_TROOPER,
+            EnemyArchetype.HUMAN_HEAVY,
+            EnemyArchetype.HUMAN_SNIPER,
+            EnemyArchetype.HUMAN_SPEC_OPS,
+            EnemyArchetype.HUMAN_COMMANDER
+        )
 
         // Roster VOID_SWARM
         for (seed in 1L..30L) {
@@ -368,11 +381,22 @@ class MissionGeneratorTest {
         val cNo = MissionGenerator.generate(request(seed = 15L, faction = Faction.VOID_SWARM, enemyCount = 7, campaignMission = 5, density = EnemyDensity.NORMAL))
         assertEquals(0, cNo.enemySpawns.count { it.archetype == EnemyArchetype.COLOSSUS })
 
-        // Colosse CINDER_LEGION : unique si count >= 7
+        // Seigneur des Cendres CINDER_LEGION : unique si count >= 7, sans Colosse.
         val l7 = MissionGenerator.generate(request(seed = 16L, faction = Faction.CINDER_LEGION, enemyCount = 7, mapSize = MapSize.LARGE))
-        assertEquals(1, l7.enemySpawns.count { it.archetype == EnemyArchetype.COLOSSUS })
+        assertEquals(1, l7.enemySpawns.count { it.archetype == EnemyArchetype.CINDER_COMMANDER })
+        assertEquals(0, l7.enemySpawns.count { it.archetype == EnemyArchetype.COLOSSUS })
+        assertEquals(0, l7.enemySpawns.count { it.archetype == EnemyArchetype.HUMAN_COMMANDER })
+        assertTrue(l7.enemySpawns.filter { it.archetype.isBoss }.all { !it.elite })
         val l6 = MissionGenerator.generate(request(seed = 17L, faction = Faction.CINDER_LEGION, enemyCount = 6, mapSize = MapSize.MEDIUM))
+        assertEquals(0, l6.enemySpawns.count { it.archetype == EnemyArchetype.CINDER_COMMANDER })
         assertEquals(0, l6.enemySpawns.count { it.archetype == EnemyArchetype.COLOSSUS })
+
+        // Chaque faction possède son propre boss, sans mélange inter-factions.
+        val human = MissionGenerator.generate(request(seed = 18L, faction = Faction.HUMAN_ARCHIVE, enemyCount = 7, mapSize = MapSize.LARGE))
+        assertEquals(1, human.enemySpawns.count { it.archetype == EnemyArchetype.HUMAN_COMMANDER })
+        assertEquals(0, human.enemySpawns.count { it.archetype == EnemyArchetype.COLOSSUS })
+        assertEquals(0, human.enemySpawns.count { it.archetype == EnemyArchetype.CINDER_COMMANDER })
+        assertTrue(human.enemySpawns.map { it.archetype }.all { it in humanTypes })
 
         // SPECTER caché (base et élite)
         var eliteSpecters = 0

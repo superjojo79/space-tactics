@@ -55,13 +55,17 @@ data class ShotEvent(
  */
 class BattleEngine(val state: BattleState) {
 
-    private var pendingShot: ShotEvent? = null
+    private val pendingShots = ArrayDeque<ShotEvent>()
 
-    /** Dernier tir résolu depuis le dernier appel ; l'interface le consomme pour l'animer. */
-    fun consumeLastShot(): ShotEvent? {
-        val shot = pendingShot
-        pendingShot = null
-        return shot
+    /**
+     * Tous les tirs résolus depuis le dernier appel, dans l'ordre chronologique.
+     * L'interface les consomme pour enchaîner chaque animation ; la file est vidée.
+     */
+    fun consumeShotEvents(): List<ShotEvent> {
+        if (pendingShots.isEmpty()) return emptyList()
+        val events = pendingShots.toList()
+        pendingShots.clear()
+        return events
     }
 
     companion object {
@@ -388,7 +392,6 @@ class BattleEngine(val state: BattleState) {
         }
         if (!unit.alive) {
             unit.ap = 0
-            log("${unit.name} est abattu en (${unit.x}, ${unit.y}).")
         }
         updateOutcome()
         return ActionResult.ok(
@@ -414,7 +417,6 @@ class BattleEngine(val state: BattleState) {
             val resolution = resolveShot(watcher, mover, chance)
             if (resolution.killed) {
                 addKills(watcher.id, 1)
-                log("${mover.name} tombe sous le feu de réaction de ${watcher.name}.")
                 return
             }
         }
@@ -469,9 +471,11 @@ class BattleEngine(val state: BattleState) {
     private fun resolveShot(attacker: Unit, target: Unit, chance: Int): ShotResolution {
         val roll = rng.nextInt(100)
         if (roll >= chance) {
-            pendingShot = ShotEvent(
-                attackerId = attacker.id, attackerTeam = attacker.team, from = attacker.pos, to = target.pos,
-                hit = false, critical = false, damage = 0, killed = false, shielded = false
+            pendingShots.addLast(
+                ShotEvent(
+                    attackerId = attacker.id, attackerTeam = attacker.team, from = attacker.pos, to = target.pos,
+                    hit = false, critical = false, damage = 0, killed = false, shielded = false
+                )
             )
             log("${attacker.name} manque ${target.name} (${chance}% de chances).")
             return ShotResolution(hit = false, critical = false, damage = 0, killed = false, shielded = false)
@@ -500,10 +504,12 @@ class BattleEngine(val state: BattleState) {
             else ->
                 "${attacker.name} touche ${target.name} : ${shield.hpDamage} dégât(s)$critText"
         }
-        pendingShot = ShotEvent(
-            attackerId = attacker.id, attackerTeam = attacker.team, from = attacker.pos, to = target.pos,
-            hit = true, critical = critical, damage = shield.hpDamage, killed = killed,
-            shielded = shield.shielded, absorbed = shield.absorbed
+        pendingShots.addLast(
+            ShotEvent(
+                attackerId = attacker.id, attackerTeam = attacker.team, from = attacker.pos, to = target.pos,
+                hit = true, critical = critical, damage = shield.hpDamage, killed = killed,
+                shielded = shield.shielded, absorbed = shield.absorbed
+            )
         )
         log(message + outcomeText)
         return ShotResolution(
@@ -563,7 +569,6 @@ class BattleEngine(val state: BattleState) {
             }
         } else if (resolution.killed) {
             addKills(attackerId, 1)
-            log("${attacker.name} abat ${target.name}.")
         }
         updateOutcome()
         return ActionResult.ok(
@@ -623,7 +628,11 @@ class BattleEngine(val state: BattleState) {
         if (!hasLineOfSight(attacker.pos, objective.pos)) {
             return ActionResult.ko("Aucune ligne de vue sur le relais.")
         }
-        val chance = clampInt(80 - rangePenalty(distance, attacker.weapon.optimalRange), 5, 95)
+        val chance = clampInt(
+            80 - rangePenalty(distance, attacker.weapon.optimalRange) + if (attacker.steadyAim) 25 else 0,
+            5,
+            95
+        )
 
         attacker.ap = 0
         attacker.shootUsed = true
@@ -634,9 +643,11 @@ class BattleEngine(val state: BattleState) {
 
         val roll = rng.nextInt(100)
         if (roll >= chance) {
-            pendingShot = ShotEvent(
-                attackerId = attacker.id, attackerTeam = attacker.team, from = attacker.pos, to = objective.pos,
-                hit = false, critical = false, damage = 0, killed = false, shielded = false, objective = true
+            pendingShots.addLast(
+                ShotEvent(
+                    attackerId = attacker.id, attackerTeam = attacker.team, from = attacker.pos, to = objective.pos,
+                    hit = false, critical = false, damage = 0, killed = false, shielded = false, objective = true
+                )
             )
             log("${attacker.name} vise le relais ${objective.name} et manque sa cible (${chance}% de chances).")
             updateOutcome()
@@ -644,9 +655,11 @@ class BattleEngine(val state: BattleState) {
         }
         val damage = rollDamage(attacker.weapon.minDamage, attacker.weapon.maxDamage)
         val remaining = max(0, objective.hp - damage)
-        pendingShot = ShotEvent(
-            attackerId = attacker.id, attackerTeam = attacker.team, from = attacker.pos, to = objective.pos,
-            hit = true, critical = false, damage = damage, killed = remaining <= 0, shielded = false, objective = true
+        pendingShots.addLast(
+            ShotEvent(
+                attackerId = attacker.id, attackerTeam = attacker.team, from = attacker.pos, to = objective.pos,
+                hit = true, critical = false, damage = damage, killed = remaining <= 0, shielded = false, objective = true
+            )
         )
         updateObjectiveHp(objective, remaining)
         if (remaining <= 0) {
@@ -732,35 +745,37 @@ class BattleEngine(val state: BattleState) {
                 val playerDoctrine = user.team == Team.PLAYER
                 val radius = 1 + if (playerDoctrine) state.doctrine.grenadeRadiusBonus else 0
                 val damage = FRAG_DAMAGE + if (playerDoctrine) state.doctrine.grenadeDamageBonus else 0
-                val enemies = state.units.filter {
-                    it.alive && it.team != user.team && it.pos.chebyshevTo(targetPos) <= radius
+                // Friendly fire unifié avec les explosions de barils : toutes les unités vivantes
+                // dans le rayon sont touchées, sauf le lanceur (jamais blessé par sa grenade).
+                val targets = state.units.filter {
+                    it.alive && it.id != user.id && it.pos.chebyshevTo(targetPos) <= radius
                 }
 
                 consumeAbility(user)
                 log("${user.name} lance une grenade en (${targetPos.x}, ${targetPos.y}).")
-                var kills = 0
-                for (enemy in enemies) {
-                    if (!enemy.alive) continue
-                    val effectiveArmor = max(0, enemy.armor - 1)
+                var enemyKills = 0
+                for (target in targets) {
+                    if (!target.alive) continue
+                    val effectiveArmor = max(0, target.armor - 1)
                     val dealt = max(1, damage - effectiveArmor)
-                    val shield = absorbFirstHit(enemy, dealt)
-                    enemy.hp = max(0, enemy.hp - shield.hpDamage)
+                    val shield = absorbFirstHit(target, dealt)
+                    target.hp = max(0, target.hp - shield.hpDamage)
                     if (shield.shielded) {
                         val absorption = if (shield.hpDamage == 0) "absorption totale"
                             else "${shield.hpDamage} dégâts passent"
                         log(
-                            "Le bouclier adaptatif de ${enemy.name} absorbe ${shield.absorbed} dégâts " +
+                            "Le bouclier adaptatif de ${target.name} absorbe ${shield.absorbed} dégâts " +
                                 "($absorption)."
                         )
                     }
-                    if (enemy.hp <= 0) {
-                        killUnit(enemy)
-                        kills += 1
-                        log("${enemy.name} est abattu par l'explosion (${shield.hpDamage} dégâts).")
+                    if (target.hp <= 0) {
+                        killUnit(target)
+                        if (target.team != user.team) enemyKills += 1
+                        log("${target.name} est abattu par l'explosion (${shield.hpDamage} dégâts).")
                     } else if (!shield.shielded) {
                         log(
-                            "${enemy.name} est blessé par l'explosion " +
-                                "(${shield.hpDamage} dégâts, ${enemy.hp}/${enemy.maxHp} PV)."
+                            "${target.name} est blessé par l'explosion " +
+                                "(${shield.hpDamage} dégâts, ${target.hp}/${target.maxHp} PV)."
                         )
                     }
                 }
@@ -769,7 +784,7 @@ class BattleEngine(val state: BattleState) {
                         damageTile(Pos(targetPos.x + dx, targetPos.y + dy), damage, 0)
                     }
                 }
-                if (kills > 0) addKills(unitId, kills)
+                if (enemyKills > 0) addKills(unitId, enemyKills)
             }
 
             AbilityType.STEADY_AIM -> {
@@ -785,6 +800,9 @@ class BattleEngine(val state: BattleState) {
                 val ally = unitAt(targetPos) ?: return ActionResult.ko("Aucun allié en (${targetPos.x}, ${targetPos.y}).")
                 if (ally.team != user.team) return ActionResult.ko("La nano-réparation ne cible qu'un allié.")
                 if (ally.id == user.id) return ActionResult.ko("${user.name} ne peut pas se réparer lui-même.")
+                if (ally.hp >= ally.maxHp) {
+                    return ActionResult.ko("${ally.name} est déjà au maximum de ses PV.")
+                }
                 val amount = REPAIR_BASE + state.doctrine.repairBonus
                 val healed = min(amount, ally.maxHp - ally.hp)
                 consumeAbility(user)
@@ -1049,12 +1067,8 @@ class BattleEngine(val state: BattleState) {
 
     private fun finishEnemyTurn() {
         if (isTerminalPhase()) return
-        if (state.objectiveType == ObjectiveType.SURVIVE && state.round >= state.surviveRounds && state.phase == Phase.ENEMY) {
-            // On ne déclare la victoire qu'à l'issue du tour ennemi.
-            declareVictory("Position tenue : l'escouade a survécu ${state.surviveRounds} tours.")
-            return
-        }
-        // Cas du tour ennemi sauté (aucun hostile vivant) en mission SURVIVE : on vérifie aussi.
+        // On ne déclare la victoire SURVIVE qu'à l'issue du tour ennemi. Cette vérification
+        // couvre aussi le tour ennemi sauté (aucun hostile vivant) appelé en phase PLAYER.
         if (state.objectiveType == ObjectiveType.SURVIVE && state.round >= state.surviveRounds) {
             declareVictory("Position tenue : l'escouade a survécu ${state.surviveRounds} tours.")
             return

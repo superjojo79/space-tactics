@@ -1,4 +1,4 @@
-﻿package com.spacetactics.core.battle
+package com.spacetactics.core.battle
 
 import com.spacetactics.core.model.GeneratedMission
 import com.spacetactics.core.model.GameMap
@@ -10,10 +10,10 @@ import com.spacetactics.core.model.SquadBonuses
 import com.spacetactics.core.model.Unit
 
 /**
- * Ã‰tat complet d'une bataille tactique.
+ * État complet d'une bataille tactique.
  *
- * [units] contient les opÃ©rateurs (team = PLAYER) puis les hostiles (team = ENEMY).
- * [objectives] contient des copies propres Ã  la bataille (relais, terminaux).
+ * [units] contient les opérateurs (team = PLAYER) puis les hostiles (team = ENEMY).
+ * [objectives] contient des copies propres à la bataille (relais, terminaux).
  */
 data class BattleState(
     val mission: GeneratedMission,
