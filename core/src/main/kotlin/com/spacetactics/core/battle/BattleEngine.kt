@@ -41,7 +41,9 @@ data class ShotEvent(
     val damage: Int,
     val killed: Boolean,
     val shielded: Boolean,
-    val objective: Boolean = false
+    val objective: Boolean = false,
+    /** Dégâts absorbés par le bouclier de premier coup sur ce tir (0 si aucun). */
+    val absorbed: Int = 0
 )
 
 /**
@@ -402,7 +404,8 @@ class BattleEngine(val state: BattleState) {
         for (watcher in watchers) {
             if (!mover.alive) return
             if (!watcher.alive || !watcher.overwatch) continue
-            val chance = hitChanceFrom(watcher.id, watcher.pos, mover.id, OVERWATCH_PENALTY)
+            val overwatchPenalty = OVERWATCH_PENALTY - if (watcher.team == Team.PLAYER) state.doctrine.overwatchBonus else 0
+            val chance = hitChanceFrom(watcher.id, watcher.pos, mover.id, overwatchPenalty)
             if (chance <= 0) continue
             watcher.overwatch = false
             watcher.hidden = false
@@ -436,8 +439,25 @@ class BattleEngine(val state: BattleState) {
         val critical: Boolean,
         val damage: Int,
         val killed: Boolean,
-        val shielded: Boolean
+        val shielded: Boolean,
+        val absorbed: Int = 0
     )
+
+    /** Résultat de l'absorption du premier coup : dégâts restant à appliquer aux PV. */
+    private data class ShieldAbsorption(val hpDamage: Int, val absorbed: Int) {
+        val shielded: Boolean get() = absorbed > 0
+    }
+
+    /**
+     * Consomme le bouclier de premier coup s'il est actif et absorbe au plus sa capacité.
+     * Le surplus éventuel est retourné dans [ShieldAbsorption.hpDamage].
+     */
+    private fun absorbFirstHit(target: Unit, dealt: Int): ShieldAbsorption {
+        if (target.shieldLeft <= 0) return ShieldAbsorption(hpDamage = dealt, absorbed = 0)
+        val absorbed = min(target.shieldLeft, dealt)
+        target.shieldLeft = 0
+        return ShieldAbsorption(hpDamage = dealt - absorbed, absorbed = absorbed)
+    }
 
     private fun rollDamage(minDamage: Int, maxDamage: Int): Int {
         val lo = min(minDamage, maxDamage)
@@ -460,32 +480,36 @@ class BattleEngine(val state: BattleState) {
         val critical = rng.nextInt(100) < attacker.weapon.critChance
         if (critical) raw += max(1, raw / 2)
 
-        if (target.shieldLeft > 0) {
-            target.shieldLeft -= 1
-            pendingShot = ShotEvent(
-                attackerId = attacker.id, attackerTeam = attacker.team, from = attacker.pos, to = target.pos,
-                hit = true, critical = critical, damage = 0, killed = false, shielded = true
-            )
-            log("${attacker.name} touche ${target.name}, mais le bouclier adaptatif absorbe le tir.")
-            return ShotResolution(hit = true, critical = critical, damage = 0, killed = false, shielded = true)
-        }
-
-        val damage = max(1, raw - target.armor)
-        target.hp = max(0, target.hp - damage)
+        val dealt = max(1, raw - target.armor)
+        val shield = absorbFirstHit(target, dealt)
+        target.hp = max(0, target.hp - shield.hpDamage)
         val killed = target.hp <= 0
         if (killed) {
             killUnit(target)
         }
         val critText = if (critical) " Coup critique !" else ""
+        val outcomeText = if (killed) " — ${target.name} est abattu."
+            else " (${target.hp}/${target.maxHp} PV)."
+        val message = when {
+            shield.hpDamage == 0 && shield.shielded ->
+                "${attacker.name} touche ${target.name}$critText, mais le bouclier adaptatif absorbe " +
+                    "${shield.absorbed} dégât(s) : absorption totale."
+            shield.shielded ->
+                "${attacker.name} touche ${target.name}$critText : le bouclier adaptatif absorbe " +
+                    "${shield.absorbed} dégât(s), ${shield.hpDamage} passent."
+            else ->
+                "${attacker.name} touche ${target.name} : ${shield.hpDamage} dégât(s)$critText"
+        }
         pendingShot = ShotEvent(
             attackerId = attacker.id, attackerTeam = attacker.team, from = attacker.pos, to = target.pos,
-            hit = true, critical = critical, damage = damage, killed = killed, shielded = false
+            hit = true, critical = critical, damage = shield.hpDamage, killed = killed,
+            shielded = shield.shielded, absorbed = shield.absorbed
         )
-        log(
-            "${attacker.name} touche ${target.name} : $damage dégât(s)$critText" +
-                if (killed) " — ${target.name} est abattu." else " (${target.hp}/${target.maxHp} PV)."
+        log(message + outcomeText)
+        return ShotResolution(
+            hit = true, critical = critical, damage = shield.hpDamage,
+            killed = killed, shielded = shield.shielded, absorbed = shield.absorbed
         )
-        return ShotResolution(hit = true, critical = critical, damage = damage, killed = killed, shielded = false)
     }
 
     private fun killUnit(target: Unit) {
@@ -545,7 +569,14 @@ class BattleEngine(val state: BattleState) {
         return ActionResult.ok(
             when {
                 !resolution.hit -> "${attacker.name} manque ${target.name}."
-                resolution.shielded -> "Le bouclier de ${target.name} absorbe le tir."
+                resolution.shielded && resolution.damage == 0 ->
+                    "Le bouclier de ${target.name} absorbe les ${resolution.absorbed} dégâts du tir."
+                resolution.shielded && resolution.killed ->
+                    "${attacker.name} abat ${target.name} (${resolution.absorbed} dégâts absorbés, " +
+                        "${resolution.damage} dégâts passent)."
+                resolution.shielded ->
+                    "Le bouclier de ${target.name} absorbe ${resolution.absorbed} dégâts, " +
+                        "${resolution.damage} passent."
                 resolution.killed -> "${attacker.name} abat ${target.name}."
                 else -> "${attacker.name} touche ${target.name} (${resolution.damage} dégâts)."
             }
@@ -698,8 +729,9 @@ class BattleEngine(val state: BattleState) {
                 if (user.pos.chebyshevTo(targetPos) > FRAG_RANGE) {
                     return ActionResult.ko("Lancement trop long (${FRAG_RANGE} cases maximum).")
                 }
-                val radius = 1 + state.doctrine.grenadeRadiusBonus
-                val damage = FRAG_DAMAGE + state.doctrine.grenadeDamageBonus
+                val playerDoctrine = user.team == Team.PLAYER
+                val radius = 1 + if (playerDoctrine) state.doctrine.grenadeRadiusBonus else 0
+                val damage = FRAG_DAMAGE + if (playerDoctrine) state.doctrine.grenadeDamageBonus else 0
                 val enemies = state.units.filter {
                     it.alive && it.team != user.team && it.pos.chebyshevTo(targetPos) <= radius
                 }
@@ -709,25 +741,32 @@ class BattleEngine(val state: BattleState) {
                 var kills = 0
                 for (enemy in enemies) {
                     if (!enemy.alive) continue
-                    if (enemy.shieldLeft > 0) {
-                        enemy.shieldLeft -= 1
-                        log("Le bouclier adaptatif de ${enemy.name} absorbe l'explosion.")
-                        continue
-                    }
                     val effectiveArmor = max(0, enemy.armor - 1)
                     val dealt = max(1, damage - effectiveArmor)
-                    enemy.hp = max(0, enemy.hp - dealt)
+                    val shield = absorbFirstHit(enemy, dealt)
+                    enemy.hp = max(0, enemy.hp - shield.hpDamage)
+                    if (shield.shielded) {
+                        val absorption = if (shield.hpDamage == 0) "absorption totale"
+                            else "${shield.hpDamage} dégâts passent"
+                        log(
+                            "Le bouclier adaptatif de ${enemy.name} absorbe ${shield.absorbed} dégâts " +
+                                "($absorption)."
+                        )
+                    }
                     if (enemy.hp <= 0) {
                         killUnit(enemy)
                         kills += 1
-                        log("${enemy.name} est abattu par l'explosion ($dealt dégâts).")
-                    } else {
-                        log("${enemy.name} est blessé par l'explosion ($dealt dégâts, ${enemy.hp}/${enemy.maxHp} PV).")
+                        log("${enemy.name} est abattu par l'explosion (${shield.hpDamage} dégâts).")
+                    } else if (!shield.shielded) {
+                        log(
+                            "${enemy.name} est blessé par l'explosion " +
+                                "(${shield.hpDamage} dégâts, ${enemy.hp}/${enemy.maxHp} PV)."
+                        )
                     }
                 }
                 for (dy in -radius..radius) {
                     for (dx in -radius..radius) {
-                        damageTile(Pos(targetPos.x + dx, targetPos.y + dy), FRAG_DAMAGE, 0)
+                        damageTile(Pos(targetPos.x + dx, targetPos.y + dy), damage, 0)
                     }
                 }
                 if (kills > 0) addKills(unitId, kills)
@@ -812,6 +851,10 @@ class BattleEngine(val state: BattleState) {
         val unit = unit(unitId)
         actionBlockReason(unit)?.let { return ActionResult.ko(it) }
         unit!!
+        // Les interactions d'objectif (piratage et sabotage) sont réservées aux opérateurs.
+        if (unit.team != Team.PLAYER) {
+            return ActionResult.ko("Seuls les opérateurs peuvent interagir avec un objectif.")
+        }
 
         val target = interactionTarget(unitId)
             ?: return ActionResult.ko("Aucun terminal ou relais à portée d'interaction.")
@@ -888,18 +931,25 @@ class BattleEngine(val state: BattleState) {
         for (u in state.units) {
             if (!u.alive) continue
             if (u.pos.chebyshevTo(center) > EXPLOSION_RADIUS) continue
-            if (u.shieldLeft > 0) {
-                u.shieldLeft -= 1
-                log("Le bouclier adaptatif de ${u.name} absorbe l'explosion.")
-                continue
-            }
             val dealt = max(1, EXPLOSION_UNIT_DAMAGE - u.armor / 2)
-            u.hp = max(0, u.hp - dealt)
+            val shield = absorbFirstHit(u, dealt)
+            u.hp = max(0, u.hp - shield.hpDamage)
+            if (shield.shielded) {
+                val absorption = if (shield.hpDamage == 0) "absorption totale"
+                    else "${shield.hpDamage} dégâts passent"
+                log(
+                    "Le bouclier adaptatif de ${u.name} absorbe ${shield.absorbed} dégâts " +
+                        "($absorption)."
+                )
+            }
             if (u.hp <= 0) {
                 killUnit(u)
-                log("${u.name} est tué par l'explosion ($dealt dégâts).")
-            } else {
-                log("${u.name} est blessé par l'explosion ($dealt dégâts, ${u.hp}/${u.maxHp} PV).")
+                log("${u.name} est tué par l'explosion (${shield.hpDamage} dégâts).")
+            } else if (!shield.shielded) {
+                log(
+                    "${u.name} est blessé par l'explosion " +
+                        "(${shield.hpDamage} dégâts, ${u.hp}/${u.maxHp} PV)."
+                )
             }
         }
         // Tuiles destructibles et relais dans la zone (le centre vient d'être traité).

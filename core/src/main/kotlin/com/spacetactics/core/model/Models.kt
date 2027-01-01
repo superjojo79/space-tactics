@@ -243,6 +243,7 @@ data class Unit(
     val rosterId: Long? = null,
     val elite: Boolean = false,
     val weaponTier: Int = 1,
+    /** Capacité d'absorption restante du bouclier de premier coup (0 = inactif). */
     var shieldLeft: Int = 0
 ) {
     val pos: Pos get() = Pos(x, y)
