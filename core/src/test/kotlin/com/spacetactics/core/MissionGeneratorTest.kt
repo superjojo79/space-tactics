@@ -652,4 +652,79 @@ class MissionGeneratorTest {
             assertCoreMissionValid(m)
         }
     }
+
+    // --------------------------------------------------------------------------- Aperçu léger
+
+    @Test
+    fun previewHelpersMatchGeneratedMissionWithoutBuildingTrees() {
+        var generated = 0
+        for (size in MapSize.values()) for (objective in ObjectiveType.values()) {
+            for (difficulty in Difficulty.values()) for (density in EnemyDensity.values()) {
+                for (squad in 2..4) {
+                    val req = request(
+                        seed = 1000L + generated,
+                        biome = Biome.values()[generated % Biome.values().size],
+                        objective = objective,
+                        difficulty = difficulty,
+                        mapSize = size,
+                        squadSize = squad,
+                        density = density
+                    )
+                    val preview = MissionGenerator.preview(req)
+                    assertEquals(MissionGenerator.enemyCountPreview(req), preview.enemyCount)
+                    assertEquals(MissionGenerator.objectiveCountPreview(req), preview.objectiveCount)
+                    assertEquals(MissionGenerator.surviveRoundsFor(objective, difficulty), preview.surviveRounds)
+
+                    val mission = MissionGenerator.generate(req)
+                    assertEquals(preview.enemyCount, mission.enemySpawns.size)
+                    assertEquals(preview.objectiveCount, mission.objectives.size)
+                    assertEquals(preview.surviveRounds, mission.surviveRounds)
+                    generated++
+                }
+            }
+        }
+        assertTrue(generated > 0)
+    }
+
+    @Test
+    fun previewCountsHandleExplicitEnemyCountSquadClampAndSeeds() {
+        val explicit = request(seed = 21L, objective = ObjectiveType.ELIMINATE, enemyCount = 7)
+        assertEquals(7, MissionGenerator.enemyCountPreview(explicit))
+        assertEquals(7, MissionGenerator.generate(explicit).enemySpawns.size)
+        assertEquals(14, MissionGenerator.enemyCountPreview(request(enemyCount = 99)))
+        assertEquals(1, MissionGenerator.enemyCountPreview(request(enemyCount = 0)))
+
+        val lowSquad = request(seed = 22L, squadSize = 1)
+        val highSquad = request(seed = 23L, squadSize = 9)
+        assertEquals(MissionGenerator.enemyCountPreview(lowSquad), MissionGenerator.generate(lowSquad).enemySpawns.size)
+        assertEquals(MissionGenerator.enemyCountPreview(highSquad), MissionGenerator.generate(highSquad).enemySpawns.size)
+        assertEquals(2, MissionGenerator.generate(lowSquad).playerSpawns.size)
+        assertEquals(4, MissionGenerator.generate(highSquad).playerSpawns.size)
+
+        // L'aperçu ne dépend pas de la graine : les compteurs sont purement arithmétiques.
+        val a = MissionGenerator.preview(request(seed = 1L, objective = ObjectiveType.SURVIVE, difficulty = Difficulty.NIGHTMARE, mapSize = MapSize.LARGE, density = EnemyDensity.HIGH))
+        val b = MissionGenerator.preview(request(seed = 999_999L, objective = ObjectiveType.SURVIVE, difficulty = Difficulty.NIGHTMARE, mapSize = MapSize.LARGE, density = EnemyDensity.HIGH))
+        assertEquals(a, b)
+        assertEquals(7, a.surviveRounds)
+        assertEquals(0, a.objectiveCount)
+    }
+
+    @Test
+    fun previewObjectiveAndSurvivalHelpersCoverEveryObjective() {
+        assertEquals(2, MissionGenerator.objectiveCountPreview(request(objective = ObjectiveType.SABOTAGE, mapSize = MapSize.SMALL)))
+        assertEquals(3, MissionGenerator.objectiveCountPreview(request(objective = ObjectiveType.SABOTAGE, mapSize = MapSize.MEDIUM)))
+        assertEquals(3, MissionGenerator.objectiveCountPreview(request(objective = ObjectiveType.SABOTAGE, mapSize = MapSize.LARGE)))
+        assertEquals(1, MissionGenerator.objectiveCountPreview(request(objective = ObjectiveType.EXTRACTION, mapSize = MapSize.SMALL)))
+        assertEquals(0, MissionGenerator.objectiveCountPreview(request(objective = ObjectiveType.ELIMINATE)))
+        assertEquals(0, MissionGenerator.objectiveCountPreview(request(objective = ObjectiveType.SURVIVE)))
+
+        assertEquals(5, MissionGenerator.surviveRoundsFor(ObjectiveType.SURVIVE, Difficulty.RECRUIT))
+        assertEquals(6, MissionGenerator.surviveRoundsFor(ObjectiveType.SURVIVE, Difficulty.VETERAN))
+        assertEquals(7, MissionGenerator.surviveRoundsFor(ObjectiveType.SURVIVE, Difficulty.NIGHTMARE))
+        for (objective in ObjectiveType.values()) if (objective != ObjectiveType.SURVIVE) {
+            for (difficulty in Difficulty.values()) {
+                assertEquals(6, MissionGenerator.surviveRoundsFor(objective, difficulty))
+            }
+        }
+    }
 }

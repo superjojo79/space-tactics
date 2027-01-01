@@ -146,10 +146,12 @@ fun Context.panel(radiusDp: Float = 12f, color: Int = Palette.PANEL, stroke: Int
 class HudButton(
     context: Context,
     label: String,
-    private val kind: Kind = Kind.SECONDARY,
+    kind: Kind = Kind.SECONDARY,
     private val onTap: () -> Unit
 ) : TextView(context) {
     enum class Kind { PRIMARY, SECONDARY, DANGER, GHOST, SELECTED }
+
+    private var kind: Kind = kind
 
     init {
         text = label
@@ -173,6 +175,13 @@ class HudButton(
 
     override fun setEnabled(enabled: Boolean) {
         super.setEnabled(enabled)
+        applyStyle()
+    }
+
+    /** Change l'apparence du bouton sans reconstruire la vue (sélection de chips en place). */
+    fun setKind(newKind: Kind) {
+        if (kind == newKind) return
+        kind = newKind
         applyStyle()
     }
 

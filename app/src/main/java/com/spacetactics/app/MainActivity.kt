@@ -987,7 +987,7 @@ class MainActivity : ComponentActivity() {
         left.addView(vSpace(6))
         left.addView(label(def.briefing, 12.5f, Palette.TEXT).apply { setLineSpacing(dp(2f).toFloat(), 1.08f) })
         left.addView(vSpace(9))
-        left.addView(label("OBJECTIF : ${objectiveDescription(def.objective, request?.let { MissionGenerator.generate(it).surviveRounds } ?: 6)}", 11f, Palette.CYAN, bold = true))
+        left.addView(label("OBJECTIF : ${objectiveDescription(def.objective, request?.let { MissionGenerator.surviveRoundsFor(it.objective, it.difficulty) } ?: 6)}", 11f, Palette.CYAN, bold = true))
         if (state.lastReport.isNotBlank()) {
             left.addView(vSpace(8))
             left.addView(label("DERNIER RAPPORT", 9.5f, Palette.DIM, bold = true, letterSpacing = 0.08f))
@@ -1564,7 +1564,7 @@ class MainActivity : ComponentActivity() {
         li.addView(vSpace(9))
         li.addView(label(
             "CAMPAGNE   ${engine.state.faction.label}\n" +
-                "OBJECTIF   ${objectiveDescription(def.objective, MissionGenerator.generate(request).surviveRounds).uppercase()}\n" +
+                "OBJECTIF   ${objectiveDescription(def.objective, MissionGenerator.surviveRoundsFor(request.objective, request.difficulty)).uppercase()}\n" +
                 "THÉÂTRE   ${def.biome.label}\n" +
                 "ADVERSAIRE   ${def.faction.label}  ·  ${request.enemyCount} hostiles estimés\n" +
                 "MENACE   ${def.threatLabel}",
@@ -1791,7 +1791,9 @@ class MainActivity : ComponentActivity() {
 
     private fun showSkirmishSetup() {
         val cfg = skirmishConfig
-        fun rerender() = showSkirmishSetup()
+        var refreshSummary: () -> Unit = {}
+        fun requestFor(seed: Long): MissionRequest =
+            MissionRequest(seed, cfg.biome, cfg.objective, cfg.difficulty, cfg.mapSize, cfg.squadSize, null, cfg.density, cfg.faction)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18f), dp(10f), dp(18f), dp(10f))
@@ -1827,43 +1829,73 @@ class MainActivity : ComponentActivity() {
         columns.addView(colA, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8f) })
         columns.addView(colB, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
+        // Chaque option met à jour sa rangée de chips et le panneau résumé en place : la vue
+        // (ScrollView, focus, clavier) n'est jamais reconstruite au clic.
         fun group(parent: LinearLayout, title: String, values: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit) {
             parent.addView(label(title, 9.5f, Palette.DIM, bold = true, letterSpacing = 0.09f).apply { setPadding(0, dp(3f), 0, dp(2f)) })
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val buttons = arrayOfNulls<HudButton>(values.size)
+            fun applySelection(selected: Int) {
+                for (idx in buttons.indices) {
+                    buttons[idx]?.setKind(if (idx == selected) HudButton.Kind.SELECTED else HudButton.Kind.SECONDARY)
+                }
+            }
             for (i in values.indices) {
-                val c = chip(values[i], i == selectedIndex) { onSelect(i) }.apply {
+                val c = chip(values[i], i == selectedIndex) {
+                    applySelection(i)
+                    onSelect(i)
+                }.apply {
                     // 9.5 sp + marges réduites : « Élimination » tient sur une ligne dans une colonne de 4 chips.
                     textSize = 9.5f
                     minimumHeight = dp(30f)
                     setPadding(dp(3f), dp(4f), dp(3f), dp(4f))
                     breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
                 }
+                buttons[i] = c
                 r.addView(c, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(3f) })
             }
             parent.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
-        group(colA, "OBJECTIF", ObjectiveType.values().map { it.label }, cfg.objective.ordinal) { cfg.objective = ObjectiveType.values()[it]; rerender() }
-        group(colA, "BIOME", Biome.values().map { it.label }, cfg.biome.ordinal) { cfg.biome = Biome.values()[it]; rerender() }
-        group(colA, "FACTION ENNEMIE", Faction.values().map { it.shortLabel }, cfg.faction.ordinal) { cfg.faction = Faction.values()[it]; rerender() }
-        group(colA, "DENSITÉ ENNEMIE", EnemyDensity.values().map { it.label }, cfg.density.ordinal) { cfg.density = EnemyDensity.values()[it]; rerender() }
+        group(colA, "OBJECTIF", ObjectiveType.values().map { it.label }, cfg.objective.ordinal) {
+            cfg.objective = ObjectiveType.values()[it]; refreshSummary()
+        }
+        group(colA, "BIOME", Biome.values().map { it.label }, cfg.biome.ordinal) {
+            cfg.biome = Biome.values()[it]; refreshSummary()
+        }
+        group(colA, "FACTION ENNEMIE", Faction.values().map { it.shortLabel }, cfg.faction.ordinal) {
+            cfg.faction = Faction.values()[it]; refreshSummary()
+        }
+        group(colA, "DENSITÉ ENNEMIE", EnemyDensity.values().map { it.label }, cfg.density.ordinal) {
+            cfg.density = EnemyDensity.values()[it]; refreshSummary()
+        }
 
-        group(colB, "DIFFICULTÉ", Difficulty.values().map { it.label }, cfg.difficulty.ordinal) { cfg.difficulty = Difficulty.values()[it]; rerender() }
+        group(colB, "DIFFICULTÉ", Difficulty.values().map { it.label }, cfg.difficulty.ordinal) {
+            cfg.difficulty = Difficulty.values()[it]; refreshSummary()
+        }
         val squadOptions = listOf(2, 3, 4)
-        group(colB, "ESCOUADE", squadOptions.map { "$it opérateurs" }, squadOptions.indexOf(cfg.squadSize).coerceAtLeast(0)) { cfg.squadSize = squadOptions[it]; rerender() }
-        group(colB, "TAILLE DE CARTE", MapSize.values().map { "${it.label} ${it.width}×${it.height}" }, cfg.mapSize.ordinal) { cfg.mapSize = MapSize.values()[it]; rerender() }
+        group(colB, "ESCOUADE", squadOptions.map { "$it opérateurs" }, squadOptions.indexOf(cfg.squadSize).coerceAtLeast(0)) {
+            cfg.squadSize = squadOptions[it]; refreshSummary()
+        }
+        group(colB, "TAILLE DE CARTE", MapSize.values().map { "${it.label} ${it.width}×${it.height}" }, cfg.mapSize.ordinal) {
+            cfg.mapSize = MapSize.values()[it]; refreshSummary()
+        }
 
         grid.addView(vSpace(2))
         val seedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         grid.addView(seedRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         seedRow.addView(label("GRAINE", 10f, Palette.DIM, bold = true, letterSpacing = 0.09f))
         seedRow.addView(hSpace(8))
-        val edit = seedEditText(cfg.seedText, { cfg.seedText = it.filter { ch -> ch.isDigit() } }, "skirmish_seed")
+        val edit = seedEditText(cfg.seedText, { raw ->
+            cfg.seedText = raw.filter { ch -> ch.isDigit() }
+            refreshSummary()
+        }, "skirmish_seed")
         seedRow.addView(edit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         seedRow.addView(hSpace(6))
         val auto = HudButton(this, "ALÉATOIRE", HudButton.Kind.GHOST) {
             cfg.seedText = ""
-            rerender()
+            edit.setText("")
+            refreshSummary()
         }.apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             minimumHeight = dp(32f)
@@ -1878,37 +1910,49 @@ class MainActivity : ComponentActivity() {
         row.addView(summary)
         summary.addView(label("RÉSUMÉ DE L'OPÉRATION", 9.5f, Palette.CYAN, bold = true, letterSpacing = 0.1f))
         summary.addView(vSpace(5))
+        val summaryText = label("", 11f, Palette.TEXT, mono = true).apply { setLineSpacing(dp(2f).toFloat(), 1.06f) }
+        summary.addView(summaryText)
+        summary.addView(vSpace(6))
         summary.addView(label(
-            "OBJECTIF   ${cfg.objective.label.uppercase()}\n" +
+            "Génération garantie : carte connexe, couverts destructibles, zones de déploiement sûres.",
+            10f, Palette.MUTED
+        ).apply { maxLines = 2 })
+        val previewLabel = label("", 10f, Palette.AMBER, bold = true).apply { maxLines = 2 }
+        summary.addView(previewLabel)
+        summary.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        val launch = HudButton(this, "LANCER L'ESCARMOUCHE", HudButton.Kind.PRIMARY) {
+            val chosenSeed = cfg.seedText.toLongOrNull() ?: ((System.nanoTime() and 0x7FFFFFFFL) xor (System.currentTimeMillis() shl 5))
+            launchSkirmish(requestFor(chosenSeed))
+        }.apply {
+            tag = "btn_launch_skirmish"
+            minimumHeight = dp(46f)
+        }
+        summary.addView(launch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        refreshSummary = {
+            val parsedSeed = cfg.seedText.toLongOrNull()
+            val seedLabel = when {
+                cfg.seedText.isBlank() -> "aléatoire"
+                parsedSeed != null -> cfg.seedText
+                else -> "aléatoire (graine invalide)"
+            }
+            summaryText.text = "OBJECTIF   ${cfg.objective.label.uppercase()}\n" +
                 "THÉÂTRE   ${cfg.biome.label}\n" +
                 "ENNEMIS   ${cfg.faction.label}\n" +
                 "PRESSION   ${cfg.difficulty.label}\n" +
                 "ESCOUADE   ${cfg.squadSize} opérateurs · MK I\n" +
                 "CARTE   ${cfg.mapSize.width}×${cfg.mapSize.height} · ${cfg.mapSize.label}\n" +
                 "DENSITÉ   ${cfg.density.label}\n" +
-                "GRAINE   ${cfg.seedText.ifBlank { "aléatoire" }}",
-            11f, Palette.TEXT, mono = true
-        ).apply { setLineSpacing(dp(2f).toFloat(), 1.06f) })
-        summary.addView(vSpace(6))
-        val seed = cfg.seedText.toLongOrNull() ?: ((System.nanoTime() and 0x7FFFFFFFL) xor (System.currentTimeMillis() shl 5))
-        val previewReq = MissionRequest(seed, cfg.biome, cfg.objective, cfg.difficulty, cfg.mapSize, cfg.squadSize, null, cfg.density, cfg.faction)
-        val previewMission = runCatching { MissionGenerator.generate(previewReq) }.getOrNull()
-        summary.addView(label(
-            "Génération garantie : carte connexe, couverts destructibles, zones de déploiement sûres.",
-            10f, Palette.MUTED
-        ).apply { maxLines = 2 })
-        if (previewMission != null) {
-            summary.addView(label("Aperçu : ${previewMission.enemySpawns.size} hostiles · ${previewMission.objectives.size} objectif(s)", 10f, Palette.AMBER, bold = true))
+                "GRAINE   $seedLabel"
+            // Aperçu purement arithmétique : aucune génération de carte tant que la mission n'est pas lancée.
+            // Les compteurs sont indépendants de la graine ; une graine saisie est figée et réutilisée au lancement.
+            val preview = MissionGenerator.preview(requestFor(parsedSeed ?: 0L))
+            val duration = if (cfg.objective == ObjectiveType.SURVIVE) " · ${preview.surviveRounds} tours" else ""
+            val seedNote = if (parsedSeed != null) " · graine ${cfg.seedText}" else " · graine aléatoire au lancement"
+            previewLabel.text = "Aperçu : ${preview.enemyCount} hostiles · ${preview.objectiveCount} objectif(s)$duration$seedNote"
         }
-        summary.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        val launch = HudButton(this, "LANCER L'ESCARMOUCHE", HudButton.Kind.PRIMARY) {
-            val chosenSeed = cfg.seedText.toLongOrNull() ?: ((System.nanoTime() and 0x7FFFFFFFL) xor (System.currentTimeMillis() shl 5))
-            launchSkirmish(MissionRequest(chosenSeed, cfg.biome, cfg.objective, cfg.difficulty, cfg.mapSize, cfg.squadSize, null, cfg.density, cfg.faction))
-        }.apply {
-            tag = "btn_launch_skirmish"
-            minimumHeight = dp(46f)
-        }
-        summary.addView(launch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        refreshSummary()
+
         root.addView(vSpace(7))
         root.addView(label("Astuce : les objectifs et la difficulté modifient le nombre d'hostiles. La graine permet de rejouer un terrain précis ou de le partager.", 10f, Palette.DIM))
         setScreen(root, AppScreen.SKIRMISH_SETUP)
