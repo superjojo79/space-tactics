@@ -322,8 +322,8 @@ Le jeu ne suppose aucune connaissance préalable de XCOM. Trois niveaux d'explic
 
 L'équilibrage s'appuie sur trois garde-fous :
 
-1. **Tests unitaires** : chaque constante et règle critique est vérifiée (couverture, bornes, portée, camouflage, explosions, XP, coûts, arbres technologiques, doctrines, recrutement et compositions par faction). La suite compte 154 tests `:core`, dont 5 tests d'intégration, et 16 tests `:app`.
+1. **Tests unitaires** : chaque constante et règle critique est vérifiée (couverture, bornes, portée, camouflage, explosions, XP, coûts, arbres technologiques, doctrines, recrutement et compositions par faction). La suite compte 172 tests `:core`, dont 5 tests d'intégration, et 27 tests `:app`.
 2. **Tests d'intégration** : parcours complet des 8 missions de l'Arche, des 8 missions de l'Essaim du Voile et des 8 missions de la Légion Cendrée avec génération et IA réelles, pour détecter tout blocage de progression ou incohérence de faction.
-3. **Tests de mutation** : 32 régressions volontaires (couvert, visée, camouflage, friendly fire, crédit des éliminations, file de tirs, nano-réparation, grenade, explosion, bornes, XP, recrutement, caserne, coût du QG, plafond ennemi, boss, doctrine de faction, recrutement par faction et exclusion des alliés par l'IA) doivent toutes être détectées par la suite. Un mutant survivant fait échouer la CI.
+3. **Tests de mutation** : 38 régressions volontaires (couvert, visée, camouflage, friendly fire, crédit des éliminations, file de tirs, nano-réparation, grenade, explosion, marquage, réparation, aperçu de mission, bornes, XP, recrutement, caserne, coût du QG, plafond ennemi, boss, doctrine de faction, recrutement par faction et exclusion des alliés par l'IA) doivent toutes être détectées par la suite. Un mutant survivant fait échouer la CI.
 
 Les ajustements futurs devront passer ces tests ou les mettre à jour de manière explicite, afin d'éviter les régressions silencieuses.

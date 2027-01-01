@@ -24,6 +24,17 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
+ * Aperçu léger d'une mission : compteurs déterministes calculés sans générer la carte
+ * ni consommer de RNG. Les valeurs correspondent exactement à la mission produite par
+ * [MissionGenerator.generate] pour la même requête.
+ */
+data class MissionPreview(
+    val enemyCount: Int,
+    val objectiveCount: Int,
+    val surviveRounds: Int
+)
+
+/**
  * Générateur procédural déterministe des missions tactiques.
  * Aucune dépendance à la plateforme : un même [MissionRequest] produit toujours exactement
  * la même carte, les mêmes placements et les mêmes textes.
@@ -31,6 +42,39 @@ import kotlin.math.roundToInt
 object MissionGenerator {
 
     private const val MAX_ENEMIES = 14
+
+    /**
+     * Nombre d'hostiles qui seront déployés pour [request], sans générer de carte.
+     * Même calcul que [generate] (effectif explicite ou base + densité + difficulté + escouade).
+     */
+    fun enemyCountPreview(request: MissionRequest): Int =
+        computeEnemyCount(request, request.squadSize.coerceIn(2, 4))
+
+    /** Nombre d'objectifs interactifs de [request] (relais ou terminal), sans générer de carte. */
+    fun objectiveCountPreview(request: MissionRequest): Int = when (request.objective) {
+        ObjectiveType.SABOTAGE -> if (request.mapSize == MapSize.SMALL) 2 else 3
+        ObjectiveType.EXTRACTION -> 1
+        ObjectiveType.ELIMINATE, ObjectiveType.SURVIVE -> 0
+    }
+
+    /** Nombre de tours à tenir selon l'objectif et la difficulté (6 hors Survie). */
+    fun surviveRoundsFor(objective: ObjectiveType, difficulty: Difficulty): Int =
+        if (objective == ObjectiveType.SURVIVE) {
+            when (difficulty) {
+                Difficulty.RECRUIT -> 5
+                Difficulty.VETERAN -> 6
+                Difficulty.NIGHTMARE -> 7
+            }
+        } else {
+            6
+        }
+
+    /** Aperçu complet et bon marché d'une mission, sans [generate]. */
+    fun preview(request: MissionRequest): MissionPreview = MissionPreview(
+        enemyCount = enemyCountPreview(request),
+        objectiveCount = objectiveCountPreview(request),
+        surviveRounds = surviveRoundsFor(request.objective, request.difficulty)
+    )
 
     /** Mélange robuste (xorshift/splitmix) du seed de campagne, de l'index de mission et de la tentative. */
     fun seedFor(runSeed: Long, missionIndex: Int, attempt: Int = 0): Long {
@@ -84,7 +128,7 @@ object MissionGenerator {
         val objectives = mutableListOf<Objective>()
         when (request.objective) {
             ObjectiveType.SABOTAGE -> {
-                val relayCount = if (request.mapSize == MapSize.SMALL) 2 else 3
+                val relayCount = objectiveCountPreview(request)
                 val relayHp = 10 + request.difficulty.ordinal * 2 + (request.campaignMission ?: 0) / 2
                 val positions = pickRelayPositions(builder, rng, relayCount, width)
                 positions.forEachIndexed { index, pos ->
@@ -156,15 +200,7 @@ object MissionGenerator {
         }
 
         // ------------------------------------------------------------ Textes & round de survie
-        val surviveRounds = if (request.objective == ObjectiveType.SURVIVE) {
-            when (request.difficulty) {
-                Difficulty.RECRUIT -> 5
-                Difficulty.VETERAN -> 6
-                Difficulty.NIGHTMARE -> 7
-            }
-        } else {
-            6
-        }
+        val surviveRounds = surviveRoundsFor(request.objective, request.difficulty)
 
         val title = when (request.objective) {
             ObjectiveType.ELIMINATE -> "Élimination — ${request.biome.label}"

@@ -24,7 +24,6 @@ import com.spacetactics.core.battle.ShotEvent
 import com.spacetactics.core.model.AbilityType
 import com.spacetactics.core.model.ActionResult
 import com.spacetactics.core.model.GeneratedMission
-import com.spacetactics.core.model.Objective
 import com.spacetactics.core.model.ObjectiveKind
 import com.spacetactics.core.model.ObjectiveType
 import com.spacetactics.core.model.Phase
@@ -35,7 +34,6 @@ import com.spacetactics.core.model.TileType
 import com.spacetactics.core.model.Unit as GameUnit
 import com.spacetactics.core.model.UnitCatalog
 import com.spacetactics.core.model.UnitReport
-import com.spacetactics.core.model.clampInt
 import kotlin.math.max
 import kotlin.math.min
 
@@ -650,7 +648,7 @@ class BattleScreen(
                 shotAnimating -> "Tir en cours…"
                 blockReason != null -> blockReason
                 interactTarget.isTerminal -> "Terminal à portée\nTermine l'unité"
-                else -> "Relais à portée · -5 PV\nTermine l'unité"
+                else -> "Relais à portée · -${engine.relayInteractDamage()} PV\nTermine l'unité"
             },
             enabled = canAct && interactTarget != null,
             active = canAct && interactTarget != null
@@ -677,27 +675,29 @@ class BattleScreen(
             when {
                 shotAnimating -> "Tir en cours…"
                 selected == null -> blockReason ?: "Aucun opérateur"
-                hunkerActive -> "Accroupi : +20 défense\nJusqu'au prochain tour"
+                hunkerActive -> "Accroupi : +${engine.hunkerPenalty()} défense\nJusqu'au prochain tour"
                 blockReason != null -> blockReason
-                else -> "+20 défense\nTermine l'unité"
+                else -> "+${engine.hunkerPenalty()} défense\nTermine l'unité"
             },
             enabled = canAct,
             active = hunkerActive
         )
 
         val hiddenActive = selected?.hidden == true
-        val spotted = selected != null && isSpottedByEnemy(selected)
+        val spotted = selected != null && engine.isSpotted(selected.id)
+        val canHideNow = selected != null && engine.canHide(selected.id)
+        val hiddenRange = engine.hiddenShootRange()
         hideTile.bind(
             "CAMOUFLAGE",
             when {
                 shotAnimating -> "Tir en cours…"
                 selected == null -> blockReason ?: "Aucun opérateur"
-                hiddenActive -> "Camouflage actif\nIntrouvable hors 2 cases"
+                hiddenActive -> "Camouflage actif\nIntrouvable hors $hiddenRange cases"
                 spotted -> "En vue adverse\nImpossible de se cacher"
                 blockReason != null -> blockReason
-                else -> "Introuvable hors 2 cases\nTermine l'unité"
+                else -> "Introuvable hors $hiddenRange cases\nTermine l'unité"
             },
-            enabled = canAct && !spotted && !hiddenActive,
+            enabled = canAct && canHideNow,
             active = hiddenActive
         )
 
@@ -766,29 +766,28 @@ class BattleScreen(
             }
             Mode.TARGET -> "Choisissez une cible cerclée : le pourcentage inclut couvert, distance et bonus. Un tir raté peut user le couvert."
             Mode.GRENADE -> if (grenadeCenter == null) {
-                "Grenade : zone d'1 case, ${4 + engine.state.doctrine.grenadeDamageBonus} DGT, alliés compris sauf le lanceur, détruit le décor. Touchez une case à portée pour viser."
+                val radius = engine.grenadeRadius(Team.PLAYER)
+                val damage = engine.grenadeDamage(Team.PLAYER)
+                val zone = if (radius <= 1) "zone d'1 case" else "zone de $radius cases"
+                "Grenade : $zone, $damage DGT, portée ${engine.grenadeRange()} cases, alliés compris sauf le lanceur, détruit le décor. Touchez une case à portée pour viser."
             } else {
                 "Grenade : touchez à nouveau la zone ambre pour confirmer."
             }
-            Mode.REPAIR -> "Nano-réparation : choisissez un allié blessé surligné en vert (portée 6 cases). Un allié au maximum de ses PV est refusé."
-            Mode.MARK -> "Marquage : choisissez un hostile surligné en violet (portée 9, ligne de vue). +20 visée pendant 2 tours."
+            Mode.REPAIR -> "Nano-réparation : choisissez un allié blessé surligné en vert (portée ${engine.repairRange()} cases, +${engine.repairAmount()} PV). Un allié au maximum de ses PV est refusé."
+            Mode.MARK -> "Marquage : choisissez un hostile surligné en violet (portée ${engine.markRange()}, ligne de vue). +${engine.markBonusFor(Team.PLAYER)} visée pendant ${engine.markRounds()} tours."
         }
     }
 
     private fun abilityTileDetail(ability: AbilityType): String = when (ability) {
         AbilityType.FRAG_GRENADE -> {
-            val damage = 4 + engine.state.doctrine.grenadeDamageBonus
-            "Zone 1 case · $damage DGT\nDétruit le décor"
+            val radius = engine.grenadeRadius(Team.PLAYER)
+            val damage = engine.grenadeDamage(Team.PLAYER)
+            val zone = if (radius <= 1) "Zone 1 case" else "Rayon $radius cases"
+            "$zone · $damage DGT\nDétruit le décor"
         }
-        AbilityType.STEADY_AIM -> "+25 visée au prochain tir\nTermine l'unité"
-        AbilityType.NANO_REPAIR -> "Allié blessé à 6 cases\nTermine l'unité"
-        AbilityType.MARK_TARGET -> "+20 visée contre la cible\nPendant 2 tours"
-    }
-
-    private fun isSpottedByEnemy(unit: GameUnit): Boolean = engine.state.units.any { enemy ->
-        enemy.alive && enemy.team != unit.team &&
-            enemy.pos.chebyshevTo(unit.pos) <= 8 &&
-            engine.hasLineOfSight(enemy.pos, unit.pos)
+        AbilityType.STEADY_AIM -> "+${engine.steadyAimBonus()} visée au prochain tir\nTermine l'unité"
+        AbilityType.NANO_REPAIR -> "Allié blessé à ${engine.repairRange()} cases\n+${engine.repairAmount()} PV · termine l'unité"
+        AbilityType.MARK_TARGET -> "+${engine.markBonusFor(Team.PLAYER)} visée contre la cible\nPendant ${engine.markRounds()} tours"
     }
 
     private fun applyModeVisuals(selected: GameUnit?) {
@@ -826,8 +825,8 @@ class BattleScreen(
                     mapView.targetChances = targets
                     val objTargets = mutableMapOf<Int, Int>()
                     for (obj in state.objectives) {
-                        if (obj.isActiveRelay && objectiveCanBeTargeted(selected, obj)) {
-                            objTargets[obj.id] = objectiveHitChance(selected, obj)
+                        if (engine.canTargetObjective(selected.id, obj.id)) {
+                            objTargets[obj.id] = engine.objectiveHitChance(selected.id, obj.id)
                         }
                     }
                     mapView.targetObjectiveChances = objTargets
@@ -837,8 +836,8 @@ class BattleScreen(
                 val unit = selected
                 if (grenadeCenter == null) {
                     val cells = HashSet<Pos>()
-                    for (dy in -5..5) for (dx in -5..5) {
-                        if (max(kotlin.math.abs(dx), kotlin.math.abs(dy)) > 5) continue
+                    val range = engine.grenadeRange()
+                    for (dy in -range..range) for (dx in -range..range) {
                         val p = Pos(unit.x + dx, unit.y + dy)
                         if (state.map.inBounds(p)) cells += p
                     }
@@ -846,18 +845,14 @@ class BattleScreen(
                     mapView.abilityTint = Palette.AMBER
                 } else {
                     mapView.abilityCenter = grenadeCenter
-                    mapView.abilityRadius = 1 + engine.state.doctrine.grenadeRadiusBonus
+                    mapView.abilityRadius = engine.grenadeRadius(selected.team)
                     mapView.abilityTint = Palette.AMBER
                 }
             }
             Mode.REPAIR -> {
                 val cells = HashSet<Pos>()
                 for (ally in engine.livingUnits(Team.PLAYER)) {
-                    if (ally.id != selected.id && ally.hp < ally.maxHp &&
-                        ally.pos.chebyshevTo(selected.pos) <= 6
-                    ) {
-                        cells += ally.pos
-                    }
+                    if (engine.canRepair(selected.id, ally.pos)) cells += ally.pos
                 }
                 mapView.abilityCells = cells
                 mapView.abilityTint = Palette.GREEN
@@ -865,7 +860,7 @@ class BattleScreen(
             Mode.MARK -> {
                 val cells = HashSet<Pos>()
                 for (enemy in engine.livingUnits(Team.ENEMY)) {
-                    if (enemy.pos.chebyshevTo(selected.pos) <= 9 && engine.hasLineOfSight(selected.pos, enemy.pos)) cells += enemy.pos
+                    if (engine.canMark(selected.id, enemy.pos)) cells += enemy.pos
                 }
                 mapView.abilityCells = cells
                 mapView.abilityTint = Palette.VIOLET
@@ -899,7 +894,7 @@ class BattleScreen(
                         grenadeCenter = null
                         refresh()
                     } else {
-                        showMessage("Signature camouflée. Rapprochez-vous à 2 cases ou utilisez Marquage pour la révéler.", false)
+                        showMessage("Signature camouflée. Rapprochez-vous à ${engine.hiddenShootRange()} cases ou utilisez Marquage pour la révéler.", false)
                     }
                     return
                 }
@@ -935,8 +930,9 @@ class BattleScreen(
             }
             Mode.GRENADE -> {
                 if (selected == null) { mode = Mode.MOVE; refresh(); return }
-                if (pos.chebyshevTo(selected.pos) > 5) {
-                    showMessage("Hors de portée de lancement (5 cases).", false)
+                val range = engine.grenadeRange()
+                if (pos.chebyshevTo(selected.pos) > range) {
+                    showMessage("Hors de portée de lancement ($range cases).", false)
                     return
                 }
                 if (grenadeCenter != pos) {
@@ -951,12 +947,12 @@ class BattleScreen(
             }
             Mode.REPAIR, Mode.MARK -> {
                 if (selected == null) { mode = Mode.MOVE; refresh(); return }
-                if (mode == Mode.REPAIR && occupant != null && occupant.alive && occupant.isPlayer &&
-                    occupant.id != selected.id && occupant.hp >= occupant.maxHp &&
-                    occupant.pos.chebyshevTo(selected.pos) <= 6
-                ) {
-                    showMessage("${occupant.name} est déjà au maximum de ses PV.", false)
-                    return
+                if (mode == Mode.REPAIR) {
+                    val fullAlly = engine.fullHpRepairTarget(selected.id, pos)
+                    if (fullAlly != null) {
+                        showMessage("${fullAlly.name} est déjà au maximum de ses PV.", false)
+                        return
+                    }
                 }
                 if (pos in mapView.abilityCells) {
                     val result = engine.useAbility(selected.id, pos)
@@ -1129,23 +1125,6 @@ class BattleScreen(
         messageBanner.setTextColor(if (positive) Palette.TEXT else Palette.AMBER)
         messageBanner.background = activity.roundedBg(Color.argb(228, 8, 13, 20), 9f, if (positive) Palette.BORDER else Palette.AMBER, 1f)
         messageBanner.visibility = View.VISIBLE
-    }
-
-    // ---------------------------------------------------------------------
-    // Aides ciblage des relais
-    // ---------------------------------------------------------------------
-
-    private fun objectiveHitChance(unit: GameUnit, obj: Objective): Int {
-        val dist = unit.pos.chebyshevTo(obj.pos)
-        val penalty = min(18, 3 * max(0, dist - unit.weapon.optimalRange))
-        val steadyBonus = if (unit.steadyAim) 25 else 0
-        return clampInt(80 - penalty + steadyBonus, 5, 95)
-    }
-
-    private fun objectiveCanBeTargeted(unit: GameUnit, obj: Objective): Boolean {
-        if (!obj.isActiveRelay || unit.shootUsed || unit.ap <= 0) return false
-        val dist = unit.pos.chebyshevTo(obj.pos)
-        return dist in 1..unit.weapon.range && engine.hasLineOfSight(unit.pos, obj.pos)
     }
 
     // ---------------------------------------------------------------------

@@ -91,6 +91,11 @@ class BattleEngine(
         private const val ENEMY_TURN_GUARD = 200
         private const val HIDDEN_REVEAL_PLAYER = 3
         private const val HIDDEN_REVEAL_ENEMY = 4
+        private const val HIDDEN_SHOOT_RANGE = 2
+        private const val DETECTION_RANGE = 8
+        private const val HUNKER_PENALTY = 20
+        private const val STEADY_AIM_BONUS = 25
+        private const val MARK_BASE_BONUS = 20
         private const val FRAG_RANGE = 5
         private const val FRAG_DAMAGE = 4
         private const val EXPLOSION_RADIUS = 2
@@ -306,20 +311,17 @@ class BattleEngine(
         if (!state.map.inBounds(from)) return 0
         val distance = from.chebyshevTo(target.pos)
         if (distance < 1 || distance > attacker.weapon.range) return 0
-        if (target.hidden && distance > 2) return 0
+        if (target.hidden && distance > HIDDEN_SHOOT_RANGE) return 0
         if (!hasLineOfSight(from, target.pos)) return 0
 
         val weapon = attacker.weapon
         var total = attacker.aim + weapon.aimBonus
         total -= rangePenalty(distance, weapon.optimalRange)
         total -= coverFor(target.pos, from)
-        if (target.hunkered) total -= 20
+        if (target.hunkered) total -= HUNKER_PENALTY
         total -= overwatchPenalty
-        if (attacker.steadyAim) total += 25
-        if (target.markedRounds > 0) {
-            total += 20
-            if (attacker.team == Team.PLAYER) total += state.doctrine.markBonus
-        }
+        if (attacker.steadyAim) total += STEADY_AIM_BONUS
+        if (target.markedRounds > 0) total += markBonusFor(attacker.team)
         return clampInt(total, 5, 95)
     }
 
@@ -331,6 +333,125 @@ class BattleEngine(
         if (state.phase != phaseFor(attacker.team)) return false
         if (attacker.ap <= 0 || attacker.shootUsed) return false
         return hitChance(attackerId, targetId) > 0
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Helpers de consultation (source unique des règles pour l'interface et l'IA)
+    // ---------------------------------------------------------------------------------------------
+
+    /** Distance maximale (incluse) à laquelle une unité cachée reste ciblable. */
+    fun hiddenShootRange(): Int = HIDDEN_SHOOT_RANGE
+
+    /** Réduction de chances de toucher appliquée à une cible accroupie. */
+    fun hunkerPenalty(): Int = HUNKER_PENALTY
+
+    /** Bonus de chances de toucher apporté par la visée stable. */
+    fun steadyAimBonus(): Int = STEADY_AIM_BONUS
+
+    /** Dégâts infligés à un relais par une interaction de sabotage. */
+    fun relayInteractDamage(): Int = RELAY_INTERACT_DAMAGE
+
+    /** Distance maximale (incluse) à laquelle un allié ennemi détecte un camouflage. */
+    fun detectionRange(): Int = DETECTION_RANGE
+
+    /** Portée maximale de lancement d'une grenade. */
+    fun grenadeRange(): Int = FRAG_RANGE
+
+    /** Rayon d'effet d'une grenade selon l'équipe (bonus de doctrine réservé au joueur). */
+    fun grenadeRadius(team: Team): Int = 1 + if (team == Team.PLAYER) state.doctrine.grenadeRadiusBonus else 0
+
+    /** Dégâts d'une grenade selon l'équipe (bonus de doctrine réservé au joueur). */
+    fun grenadeDamage(team: Team): Int = FRAG_DAMAGE + if (team == Team.PLAYER) state.doctrine.grenadeDamageBonus else 0
+
+    /** Portée maximale de la nano-réparation. */
+    fun repairRange(): Int = REPAIR_RANGE
+
+    /** Montant soigné par nano-réparation avant plafonnement aux PV maximum. */
+    fun repairAmount(): Int = REPAIR_BASE + state.doctrine.repairBonus
+
+    /** Portée maximale du marquage. */
+    fun markRange(): Int = MARK_RANGE
+
+    /** Durée en tours du marquage. */
+    fun markRounds(): Int = MARK_ROUNDS
+
+    /** Bonus de visée accordé contre une cible marquée (doctrine réservée au joueur). */
+    fun markBonusFor(team: Team): Int = MARK_BASE_BONUS + if (team == Team.PLAYER) state.doctrine.markBonus else 0
+
+    /**
+     * Chance de toucher un relais actif avec [unitId], identique au calcul appliqué par
+     * [shootObjective] : 80 % de base, pénalité de distance, bonus de visée stable, borné 5..95.
+     * Retourne 0 si l'unité ou le relais est introuvable, hors de portée ou sans ligne de vue.
+     */
+    fun objectiveHitChance(unitId: Int, objectiveId: Int): Int {
+        val attacker = unit(unitId) ?: return 0
+        if (!attacker.alive) return 0
+        val objective = state.objectives.firstOrNull { it.id == objectiveId && it.isActiveRelay } ?: return 0
+        val distance = attacker.pos.chebyshevTo(objective.pos)
+        if (distance > attacker.weapon.range) return 0
+        if (!hasLineOfSight(attacker.pos, objective.pos)) return 0
+        return objectiveHitChanceFrom(attacker, objective)
+    }
+
+    /**
+     * Éligibilité d'un tir sur relais : relais actif, unité vivante, action disponible
+     * (PA et tir non utilisés), portée et ligne de vue valides.
+     */
+    fun canTargetObjective(unitId: Int, objectiveId: Int): Boolean {
+        val attacker = unit(unitId) ?: return false
+        if (!attacker.alive || attacker.shootUsed || attacker.ap <= 0) return false
+        val objective = state.objectives.firstOrNull { it.id == objectiveId && it.isActiveRelay } ?: return false
+        val distance = attacker.pos.chebyshevTo(objective.pos)
+        return distance in 1..attacker.weapon.range && hasLineOfSight(attacker.pos, objective.pos)
+    }
+
+    /** Vrai si un ennemi vivant de [unitId] voit sa case à [detectionRange] cases ou moins. */
+    fun isSpotted(unitId: Int): Boolean {
+        val unit = unit(unitId) ?: return false
+        if (!unit.alive) return false
+        return state.units.any { enemy ->
+            enemy.alive && enemy.team != unit.team &&
+                enemy.pos.chebyshevTo(unit.pos) <= DETECTION_RANGE &&
+                hasLineOfSight(enemy.pos, unit.pos)
+        }
+    }
+
+    /** Vrai si [unitId] peut se camoufler immédiatement (vivante, visible, pas déjà cachée). */
+    fun canHide(unitId: Int): Boolean {
+        val unit = unit(unitId) ?: return false
+        return unit.alive && !unit.hidden && !isSpotted(unitId)
+    }
+
+    /** Vrai si [targetPos] est un allié blessé valide pour la nano-réparation de [unitId]. */
+    fun canRepair(unitId: Int, targetPos: Pos): Boolean {
+        val user = unit(unitId) ?: return false
+        if (!user.alive) return false
+        if (user.pos.chebyshevTo(targetPos) > REPAIR_RANGE) return false
+        val ally = unitAt(targetPos) ?: return false
+        return ally.team == user.team && ally.id != user.id && ally.hp < ally.maxHp
+    }
+
+    /**
+     * Allié à portée et déjà au maximum de ses PV, cible explicitement refusée par
+     * [useAbility] (permet à l'interface d'afficher le même motif sans dupliquer la règle).
+     */
+    fun fullHpRepairTarget(unitId: Int, targetPos: Pos): Unit? {
+        val user = unit(unitId) ?: return null
+        if (!user.alive) return null
+        if (user.pos.chebyshevTo(targetPos) > REPAIR_RANGE) return null
+        val ally = unitAt(targetPos) ?: return null
+        if (ally.team != user.team || ally.id == user.id || ally.hp < ally.maxHp) return null
+        return ally
+    }
+
+    /** Vrai si [targetPos] contient un ennemi vivant marquable en ligne de vue par [unitId]. */
+    fun canMark(unitId: Int, targetPos: Pos): Boolean {
+        val user = unit(unitId) ?: return false
+        if (!user.alive) return false
+        if (user.pos.chebyshevTo(targetPos) > MARK_RANGE) return false
+        if (!hasLineOfSight(user.pos, targetPos)) return false
+        val target = unitAt(targetPos) ?: return false
+        return target.team != user.team
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -570,8 +691,8 @@ class BattleEngine(
         if (distance > attacker.weapon.range) {
             return ActionResult.ko("Cible hors de portée (${attacker.weapon.range} cases maximum).")
         }
-        if (target.hidden && distance > 2) {
-            return ActionResult.ko("${target.name} est caché et hors de portée de détection (2 cases maximum).")
+        if (target.hidden && distance > HIDDEN_SHOOT_RANGE) {
+            return ActionResult.ko("${target.name} est caché et hors de portée de détection ($HIDDEN_SHOOT_RANGE cases maximum).")
         }
         if (!hasLineOfSight(attacker.pos, target.pos)) {
             return ActionResult.ko("Aucune ligne de vue sur ${target.name}.")
@@ -642,6 +763,15 @@ class BattleEngine(
         return bestPos
     }
 
+    private fun objectiveHitChanceFrom(attacker: Unit, objective: Objective): Int {
+        val distance = attacker.pos.chebyshevTo(objective.pos)
+        return clampInt(
+            80 - rangePenalty(distance, attacker.weapon.optimalRange) + if (attacker.steadyAim) STEADY_AIM_BONUS else 0,
+            5,
+            95
+        )
+    }
+
     fun shootObjective(attackerId: Int, objectiveId: Int): ActionResult {
         val attacker = unit(attackerId)
         actionBlockReason(attacker)?.let { return ActionResult.ko(it) }
@@ -656,11 +786,7 @@ class BattleEngine(
         if (!hasLineOfSight(attacker.pos, objective.pos)) {
             return ActionResult.ko("Aucune ligne de vue sur le relais.")
         }
-        val chance = clampInt(
-            80 - rangePenalty(distance, attacker.weapon.optimalRange) + if (attacker.steadyAim) 25 else 0,
-            5,
-            95
-        )
+        val chance = objectiveHitChanceFrom(attacker, objective)
 
         attacker.ap = 0
         attacker.shootUsed = true
@@ -729,7 +855,7 @@ class BattleEngine(
         unit.hunkered = true
         unit.hidden = false
         unit.overwatch = false
-        log("${unit.name} se met à couvert (accroupi, +20 défense).")
+        log("${unit.name} se met à couvert (accroupi, +$HUNKER_PENALTY défense).")
         return ActionResult.ok("${unit.name} se met à couvert.")
     }
 
@@ -737,12 +863,12 @@ class BattleEngine(
         val unit = unit(unitId)
         actionBlockReason(unit)?.let { return ActionResult.ko(it) }
         unit!!
-        val spotted = state.units.any { enemy ->
-            enemy.alive && enemy.team != unit.team &&
-                enemy.pos.chebyshevTo(unit.pos) <= 8 &&
-                hasLineOfSight(enemy.pos, unit.pos)
+        if (unit.hidden) {
+            return ActionResult.ko("${unit.name} est déjà caché.")
         }
-        if (spotted) return ActionResult.ko("${unit.name} est en vue d'un ennemi : impossible de se cacher.")
+        if (isSpotted(unitId)) {
+            return ActionResult.ko("${unit.name} est en vue d'un ennemi : impossible de se cacher.")
+        }
 
         unit.ap = 0
         unit.acted = true
@@ -767,12 +893,11 @@ class BattleEngine(
         when (ability) {
             AbilityType.FRAG_GRENADE -> {
                 if (!state.map.inBounds(targetPos)) return ActionResult.ko("Point de visée hors de la carte.")
-                if (user.pos.chebyshevTo(targetPos) > FRAG_RANGE) {
-                    return ActionResult.ko("Lancement trop long (${FRAG_RANGE} cases maximum).")
+                if (user.pos.chebyshevTo(targetPos) > grenadeRange()) {
+                    return ActionResult.ko("Lancement trop long (${grenadeRange()} cases maximum).")
                 }
-                val playerDoctrine = user.team == Team.PLAYER
-                val radius = 1 + if (playerDoctrine) state.doctrine.grenadeRadiusBonus else 0
-                val damage = FRAG_DAMAGE + if (playerDoctrine) state.doctrine.grenadeDamageBonus else 0
+                val radius = grenadeRadius(user.team)
+                val damage = grenadeDamage(user.team)
                 // Friendly fire unifié avec les explosions de barils : toutes les unités vivantes
                 // dans le rayon sont touchées, sauf le lanceur (jamais blessé par sa grenade).
                 val targets = state.units.filter {
@@ -818,12 +943,12 @@ class BattleEngine(
             AbilityType.STEADY_AIM -> {
                 consumeAbility(user)
                 user.steadyAim = true
-                log("${user.name} stabilise sa visée (+25 au prochain tir).")
+                log("${user.name} stabilise sa visée (+$STEADY_AIM_BONUS au prochain tir).")
             }
 
             AbilityType.NANO_REPAIR -> {
-                if (user.pos.chebyshevTo(targetPos) > REPAIR_RANGE) {
-                    return ActionResult.ko("Cible hors de portée de réparation (${REPAIR_RANGE} cases maximum).")
+                if (user.pos.chebyshevTo(targetPos) > repairRange()) {
+                    return ActionResult.ko("Cible hors de portée de réparation (${repairRange()} cases maximum).")
                 }
                 val ally = unitAt(targetPos) ?: return ActionResult.ko("Aucun allié en (${targetPos.x}, ${targetPos.y}).")
                 if (ally.team != user.team) return ActionResult.ko("La nano-réparation ne cible qu'un allié.")
@@ -831,7 +956,7 @@ class BattleEngine(
                 if (ally.hp >= ally.maxHp) {
                     return ActionResult.ko("${ally.name} est déjà au maximum de ses PV.")
                 }
-                val amount = REPAIR_BASE + state.doctrine.repairBonus
+                val amount = repairAmount()
                 val healed = min(amount, ally.maxHp - ally.hp)
                 consumeAbility(user)
                 ally.hp += healed
@@ -841,8 +966,8 @@ class BattleEngine(
             }
 
             AbilityType.MARK_TARGET -> {
-                if (user.pos.chebyshevTo(targetPos) > MARK_RANGE) {
-                    return ActionResult.ko("Cible hors de portée de marquage (${MARK_RANGE} cases maximum).")
+                if (user.pos.chebyshevTo(targetPos) > markRange()) {
+                    return ActionResult.ko("Cible hors de portée de marquage (${markRange()} cases maximum).")
                 }
                 if (!hasLineOfSight(user.pos, targetPos)) {
                     return ActionResult.ko("Aucune ligne de vue sur la cible à marquer.")
@@ -850,10 +975,10 @@ class BattleEngine(
                 val target = unitAt(targetPos) ?: return ActionResult.ko("Aucun ennemi en (${targetPos.x}, ${targetPos.y}).")
                 if (target.team == user.team) return ActionResult.ko("Le marquage ne cible qu'un ennemi.")
                 consumeAbility(user)
-                target.markedRounds = MARK_ROUNDS
+                target.markedRounds = markRounds()
                 target.hidden = false
-                val bonus = 20 + if (user.team == Team.PLAYER) state.doctrine.markBonus else 0
-                log("${user.name} marque ${target.name} : +$bonus visée pour l'escouade pendant $MARK_ROUNDS tours.")
+                val bonus = markBonusFor(user.team)
+                log("${user.name} marque ${target.name} : +$bonus visée pour l'escouade pendant ${markRounds()} tours.")
                 return ActionResult.ok("${target.name} est marqué.")
             }
         }

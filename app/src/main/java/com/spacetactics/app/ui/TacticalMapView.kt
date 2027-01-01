@@ -21,6 +21,7 @@ import com.spacetactics.core.battle.BattleEngine
 import com.spacetactics.core.battle.ShotEvent
 import com.spacetactics.core.model.AbilityType
 import com.spacetactics.core.model.Biome
+import com.spacetactics.core.model.Objective
 import com.spacetactics.core.model.ObjectiveKind
 import com.spacetactics.core.model.ObjectiveType
 import com.spacetactics.core.model.Pos
@@ -42,18 +43,30 @@ import kotlin.math.sqrt
  */
 class TacticalMapView(context: Context) : View(context) {
     var engine: BattleEngine? = null
-        set(value) { field = value; computeLayout(); invalidate() }
+        set(value) {
+            field = value
+            extractionCells.clear()
+            value?.state?.extractionZone?.let { extractionCells.addAll(it) }
+            computeLayout()
+            invalidate()
+        }
     var selectedUnitId: Int? = null
     var reachable: Set<Pos> = emptySet()
+        set(value) { field = value; reachableCells = value.toTypedArray() }
     var targetChances: Map<Int, Int> = emptyMap()
     var targetObjectiveChances: Map<Int, Int> = emptyMap()
     var abilityCells: Set<Pos> = emptySet()
+        set(value) { field = value; abilityCellsSnapshot = value.toTypedArray() }
     var abilityCenter: Pos? = null
     var abilityRadius: Int = 1
     var abilityTint: Int = Palette.AMBER
     /** Objectif (terminal non piraté ou relais actif) actionnable par l'opérateur sélectionné. */
     var interactObjectivePos: Pos? = null
     var onCellTap: ((Pos) -> Unit)? = null
+
+    private val extractionCells = ArrayList<Pos>()
+    private var reachableCells: Array<Pos> = emptyArray()
+    private var abilityCellsSnapshot: Array<Pos> = emptyArray()
 
     private var cell = 40f
     private var originX = 0f
@@ -90,6 +103,17 @@ class TacticalMapView(context: Context) : View(context) {
     private val path = Path()
     private val rect = RectF()
     private val rect2 = RectF()
+    private var backgroundGradient: LinearGradient? = null
+    private var dashCell = Float.NaN
+    private var extractionDash: DashPathEffect? = null
+    private var interactionDash: DashPathEffect? = null
+    private var targetEnemyDash: DashPathEffect? = null
+    private var targetObjectiveDash: DashPathEffect? = null
+    private var selectedDash: DashPathEffect? = null
+    private var hiddenPlayerDash: DashPathEffect? = null
+    private val glyphBuffer = CharArray(1)
+    private val chanceBuffer = CharArray(4)
+    private val textLabelBuffer = CharArray(32)
 
     private data class BiomePalette(
         val floorA: Int, val floorB: Int, val grid: Int, val void: Int,
@@ -98,21 +122,9 @@ class TacticalMapView(context: Context) : View(context) {
     )
 
     private fun palette(biome: Biome): BiomePalette = when (biome) {
-        Biome.STATION -> BiomePalette(
-            Color.rgb(15, 27, 40), Color.rgb(12, 22, 34), Color.rgb(31, 53, 72), Color.rgb(5, 9, 15),
-            Color.rgb(33, 54, 73), Color.rgb(58, 86, 108), Color.rgb(58, 75, 92), Color.rgb(92, 130, 152),
-            Color.rgb(79, 227, 232)
-        )
-        Biome.COLONY -> BiomePalette(
-            Color.rgb(27, 22, 18), Color.rgb(22, 18, 15), Color.rgb(65, 46, 34), Color.rgb(8, 7, 8),
-            Color.rgb(62, 50, 41), Color.rgb(102, 80, 62), Color.rgb(97, 65, 38), Color.rgb(154, 107, 63),
-            Color.rgb(245, 184, 75)
-        )
-        Biome.HIVE -> BiomePalette(
-            Color.rgb(20, 17, 30), Color.rgb(15, 13, 24), Color.rgb(56, 37, 76), Color.rgb(6, 5, 12),
-            Color.rgb(55, 36, 74), Color.rgb(99, 62, 128), Color.rgb(74, 43, 96), Color.rgb(132, 80, 166),
-            Color.rgb(186, 122, 255)
-        )
+        Biome.STATION -> STATION_PALETTE
+        Biome.COLONY -> COLONY_PALETTE
+        Biome.HIVE -> HIVE_PALETTE
     }
 
     private fun computeLayout() {
@@ -122,10 +134,21 @@ class TacticalMapView(context: Context) : View(context) {
         cell = min((width - margin * 2) / map.width, (height - margin * 2) / map.height)
         originX = (width - map.width * cell) / 2f
         originY = (height - map.height * cell) / 2f
+        if (cell != dashCell) {
+            dashCell = cell
+            extractionDash = DashPathEffect(floatArrayOf(cell * 0.12f, cell * 0.09f), 0f)
+            interactionDash = DashPathEffect(floatArrayOf(cell * 0.16f, cell * 0.09f), 0f)
+            targetEnemyDash = DashPathEffect(floatArrayOf(cell * 0.14f, cell * 0.08f), 0f)
+            targetObjectiveDash = DashPathEffect(floatArrayOf(cell * 0.13f, cell * 0.08f), 0f)
+            selectedDash = DashPathEffect(floatArrayOf(cell * 0.13f, cell * 0.07f), cell * 0.06f)
+            hiddenPlayerDash = DashPathEffect(floatArrayOf(cell * 0.09f, cell * 0.06f), 0f)
+        }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        backgroundGradient = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(),
+            Color.rgb(5, 8, 14), Color.rgb(9, 15, 24), Shader.TileMode.CLAMP)
         computeLayout()
     }
 
@@ -238,10 +261,15 @@ class TacticalMapView(context: Context) : View(context) {
         val map = state.map
         val pal = palette(map.biome)
 
-        fill.shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(),
-            Color.rgb(5, 8, 14), Color.rgb(9, 15, 24), Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
-        fill.shader = null
+        val gradient = backgroundGradient
+        if (gradient != null) {
+            fill.shader = gradient
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
+            fill.shader = null
+        } else {
+            fill.color = Color.rgb(5, 8, 14)
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
+        }
 
         // Cadre extérieur
         val pad = cell * 0.26f
@@ -254,12 +282,11 @@ class TacticalMapView(context: Context) : View(context) {
 
         // Tuiles
         for (y in 0 until map.height) for (x in 0 until map.width) {
-            val pos = Pos(x, y)
-            drawTile(canvas, pos, map.get(pos), pal)
+            drawTile(canvas, x, y, map.get(x, y), pal)
         }
 
         drawExtraction(canvas, eng)
-        drawReachability(canvas, state.map.width)
+        drawReachability(canvas)
         drawAbilityOverlay(canvas)
         drawObjectives(canvas, eng)
         drawInteractionHighlight(canvas, eng)
@@ -282,8 +309,10 @@ class TacticalMapView(context: Context) : View(context) {
 
     private fun drawShot(canvas: Canvas) {
         val ev = shotEvent ?: return
-        val (sx, sy) = cellCenter(ev.from)
-        val (tx, ty) = cellCenter(ev.to)
+        val sx = originX + (ev.from.x + 0.5f) * cell
+        val sy = originY + (ev.from.y + 0.5f) * cell
+        val tx = originX + (ev.to.x + 0.5f) * cell
+        val ty = originY + (ev.to.y + 0.5f) * cell
         val dx = tx - sx
         val dy = ty - sy
         val length = sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
@@ -383,24 +412,37 @@ class TacticalMapView(context: Context) : View(context) {
             }
         }
 
-        val label = when {
-            ev.objective && ev.killed -> "RELAIS DÉTRUIT"
-            ev.objective && ev.hit -> "RELAIS -${ev.damage}"
-            ev.objective -> "RATÉ"
-            !ev.hit -> "RATÉ"
-            ev.shielded && ev.damage == 0 -> "ABSORBÉ"
-            ev.killed && ev.shielded -> "ÉLIMINÉ · BOUCLIER"
-            ev.killed -> "ÉLIMINÉ"
-            ev.shielded -> "-${ev.damage} PV · BOUCLIER"
-            ev.critical -> "CRITIQUE -${ev.damage}"
-            else -> "-${ev.damage} PV"
+        var labelLen = 0
+        when {
+            ev.objective && ev.killed -> labelLen = appendText(textLabelBuffer, 0, "RELAIS DÉTRUIT")
+            ev.objective && ev.hit -> {
+                labelLen = appendText(textLabelBuffer, 0, "RELAIS -")
+                labelLen = appendInt(textLabelBuffer, labelLen, ev.damage)
+            }
+            ev.objective -> labelLen = appendText(textLabelBuffer, 0, "RATÉ")
+            !ev.hit -> labelLen = appendText(textLabelBuffer, 0, "RATÉ")
+            ev.shielded && ev.damage == 0 -> labelLen = appendText(textLabelBuffer, 0, "ABSORBÉ")
+            ev.killed && ev.shielded -> labelLen = appendText(textLabelBuffer, 0, "ÉLIMINÉ · BOUCLIER")
+            ev.killed -> labelLen = appendText(textLabelBuffer, 0, "ÉLIMINÉ")
+            ev.shielded -> {
+                labelLen = appendInt(textLabelBuffer, appendText(textLabelBuffer, 0, "-"), ev.damage)
+                labelLen = appendText(textLabelBuffer, labelLen, " PV · BOUCLIER")
+            }
+            ev.critical -> {
+                labelLen = appendText(textLabelBuffer, 0, "CRITIQUE -")
+                labelLen = appendInt(textLabelBuffer, labelLen, ev.damage)
+            }
+            else -> {
+                labelLen = appendInt(textLabelBuffer, appendText(textLabelBuffer, 0, "-"), ev.damage)
+                labelLen = appendText(textLabelBuffer, labelLen, " PV")
+            }
         }
         val textAlpha = if (q < 0.68f) 1f else ((1f - (q - 0.68f) / 0.32f).coerceIn(0f, 1f))
         if (textAlpha <= 0f) return
         val baseY = ty - cell * (0.48f + 0.42f * q)
         shotText.textSize = max(context.sp(10.5f), cell * 0.30f)
         shotText.color = withAlpha(if (ev.hit) impactColor else Palette.TEXT, (255 * textAlpha).toInt())
-        val textWidth = shotText.measureText(label)
+        val textWidth = shotText.measureText(textLabelBuffer, 0, labelLen)
         val pillPad = cell * 0.14f
         rect.set(
             tx - textWidth / 2f - pillPad, baseY - shotText.textSize * 0.95f,
@@ -411,12 +453,29 @@ class TacticalMapView(context: Context) : View(context) {
         shotStroke.color = withAlpha(impactColor, (150 * textAlpha).toInt())
         shotStroke.strokeWidth = max(1f, density)
         canvas.drawRoundRect(rect, cell * 0.12f, cell * 0.12f, shotStroke)
-        canvas.drawText(label, tx, baseY, shotText)
+        canvas.drawText(textLabelBuffer, 0, labelLen, tx, baseY, shotText)
     }
 
-    private fun drawTile(canvas: Canvas, pos: Pos, tile: Tile, pal: BiomePalette) {
-        val left = originX + pos.x * cell
-        val top = originY + pos.y * cell
+    private fun appendText(buffer: CharArray, offset: Int, text: String): Int {
+        var p = offset
+        for (i in 0 until text.length) buffer[p++] = text[i]
+        return p
+    }
+
+    private fun appendInt(buffer: CharArray, offset: Int, value: Int): Int {
+        var p = offset
+        if (value < 0) {
+            buffer[p++] = '-'
+            return appendInt(buffer, p, -value)
+        }
+        if (value >= 10) p = appendInt(buffer, p, value / 10)
+        buffer[p++] = (48 + value % 10).toChar()
+        return p
+    }
+
+    private fun drawTile(canvas: Canvas, x: Int, y: Int, tile: Tile, pal: BiomePalette) {
+        val left = originX + x * cell
+        val top = originY + y * cell
         rect.set(left, top, left + cell, top + cell)
         when (tile.type) {
             TileType.VOID -> {
@@ -425,12 +484,12 @@ class TacticalMapView(context: Context) : View(context) {
                 return
             }
             TileType.FLOOR, TileType.RUBBLE -> {
-                fill.color = if ((pos.x + pos.y) % 2 == 0) pal.floorA else pal.floorB
+                fill.color = if ((x + y) % 2 == 0) pal.floorA else pal.floorB
                 canvas.drawRect(rect, fill)
                 stroke.color = withAlpha(pal.grid, 60)
                 stroke.strokeWidth = 1f
                 canvas.drawRect(rect, stroke)
-                if ((pos.x * 7 + pos.y * 13) % 11 == 0) {
+                if ((x * 7 + y * 13) % 11 == 0) {
                     fill.color = withAlpha(pal.accent, 35)
                     val inset = cell * 0.08f
                     canvas.drawRect(left + inset, top + inset, left + cell - inset, top + cell - inset, fill)
@@ -461,7 +520,7 @@ class TacticalMapView(context: Context) : View(context) {
                     path.lineTo(cx - cell * 0.05f, cy + cell * 0.06f)
                     path.lineTo(cx + cell * 0.13f, cy + cell * 0.2f)
                     canvas.drawPath(path, stroke)
-                    drawTileHp(canvas, pos, tile, left, top, true)
+                    drawTileHp(canvas, tile, left, top, true)
                 } else {
                     fill.color = withAlpha(pal.accent, 55)
                     val r = cell * 0.035f
@@ -471,7 +530,7 @@ class TacticalMapView(context: Context) : View(context) {
                 if (tile.hp <= 0) drawRubble(canvas, left, top, pal)
             }
             TileType.HALF_COVER -> {
-                fill.color = if ((pos.x + pos.y) % 2 == 0) pal.floorA else pal.floorB
+                fill.color = if ((x + y) % 2 == 0) pal.floorA else pal.floorB
                 canvas.drawRect(rect, fill)
                 val l = left + cell * 0.16f
                 val r = left + cell * 0.84f
@@ -485,15 +544,16 @@ class TacticalMapView(context: Context) : View(context) {
                 canvas.drawRoundRect(rect2, cell * 0.06f, cell * 0.06f, fill)
                 stroke.color = Color.argb(150, 0, 0, 0)
                 stroke.strokeWidth = max(1f, density)
-                canvas.drawRoundRect(RectF(l, t, r, b), cell * 0.08f, cell * 0.08f, stroke)
+                rect2.set(l, t, r, b)
+                canvas.drawRoundRect(rect2, cell * 0.08f, cell * 0.08f, stroke)
                 stroke.color = Color.argb(145, 255, 255, 255)
                 stroke.strokeWidth = max(1f, density)
                 val midX = left + cell * 0.5f
                 canvas.drawLine(midX, t + cell * 0.2f, midX, b - cell * 0.07f, stroke)
-                drawTileHp(canvas, pos, tile, left, top, false)
+                drawTileHp(canvas, tile, left, top, false)
             }
             TileType.FULL_COVER -> {
-                fill.color = if ((pos.x + pos.y) % 2 == 0) pal.floorA else pal.floorB
+                fill.color = if ((x + y) % 2 == 0) pal.floorA else pal.floorB
                 canvas.drawRect(rect, fill)
                 val l = left + cell * 0.12f
                 val r = left + cell * 0.88f
@@ -507,7 +567,8 @@ class TacticalMapView(context: Context) : View(context) {
                 canvas.drawRoundRect(rect2, cell * 0.07f, cell * 0.07f, fill)
                 stroke.color = Color.argb(175, 0, 0, 0)
                 stroke.strokeWidth = max(1.2f, density)
-                canvas.drawRoundRect(RectF(l, t, r, b), cell * 0.09f, cell * 0.09f, stroke)
+                rect2.set(l, t, r, b)
+                canvas.drawRoundRect(rect2, cell * 0.09f, cell * 0.09f, stroke)
                 // Blason de couvert lourd
                 val cx = left + cell * 0.5f
                 val cy = top + cell * 0.56f
@@ -521,10 +582,10 @@ class TacticalMapView(context: Context) : View(context) {
                 path.close()
                 fill.color = withAlpha(pal.accent, 110)
                 canvas.drawPath(path, fill)
-                drawTileHp(canvas, pos, tile, left, top, false)
+                drawTileHp(canvas, tile, left, top, false)
             }
             TileType.EXPLOSIVE -> {
-                fill.color = if ((pos.x + pos.y) % 2 == 0) pal.floorA else pal.floorB
+                fill.color = if ((x + y) % 2 == 0) pal.floorA else pal.floorB
                 canvas.drawRect(rect, fill)
                 val cx = left + cell * 0.5f
                 val cy = top + cell * 0.54f
@@ -540,22 +601,24 @@ class TacticalMapView(context: Context) : View(context) {
                 stroke.strokeWidth = max(1.4f, density)
                 canvas.drawLine(cx - r * 0.5f, cy, cx + r * 0.5f, cy, stroke)
                 canvas.drawLine(cx, cy - r * 0.5f, cx, cy + r * 0.5f, stroke)
-                drawTileHp(canvas, pos, tile, left, top, false)
+                drawTileHp(canvas, tile, left, top, false)
             }
         }
     }
 
-    private fun drawTileHp(canvas: Canvas, pos: Pos, tile: Tile, left: Float, top: Float, bottomAlign: Boolean) {
+    private fun drawTileHp(canvas: Canvas, tile: Tile, left: Float, top: Float, bottomAlign: Boolean) {
         if (!tile.isDestructible || tile.hp >= tile.maxHp) return
         val w = cell * 0.62f
         val h = max(2f * density, cell * 0.065f)
         val x = left + (cell - w) / 2f
         val y = if (bottomAlign) top + cell * 0.91f else top + cell * 0.94f
         fill.color = Color.argb(200, 8, 12, 18)
-        canvas.drawRoundRect(RectF(x, y, x + w, y + h), h / 2, h / 2, fill)
+        rect.set(x, y, x + w, y + h)
+        canvas.drawRoundRect(rect, h / 2, h / 2, fill)
         fill.color = Color.rgb(245, 184, 75)
         val frac = tile.hp.toFloat() / tile.maxHp.toFloat()
-        canvas.drawRoundRect(RectF(x, y, x + w * frac, y + h), h / 2, h / 2, fill)
+        rect.set(x, y, x + w * frac, y + h)
+        canvas.drawRoundRect(rect, h / 2, h / 2, fill)
     }
 
     private fun drawRubble(canvas: Canvas, left: Float, top: Float, pal: BiomePalette) {
@@ -573,25 +636,38 @@ class TacticalMapView(context: Context) : View(context) {
         canvas.drawLine(left + c * 0.55f, top + c * 0.35f, left + c * 0.78f, top + c * 0.55f, stroke)
     }
 
+    private fun extractionHasCell(x: Int, y: Int): Boolean {
+        for (i in 0 until extractionCells.size) {
+            val p = extractionCells[i]
+            if (p.x == x && p.y == y) return true
+        }
+        return false
+    }
+
     private fun drawExtraction(canvas: Canvas, eng: BattleEngine) {
         val state = eng.state
-        val zone = state.extractionZone
-        if (zone.isEmpty()) return
-        val terminalHacked = state.objectives.any { it.kind == ObjectiveKind.TERMINAL && it.hacked }
+        if (extractionCells.isEmpty()) return
+        var terminalHacked = false
+        val objectives = state.objectives
+        for (i in 0 until objectives.size) {
+            val obj = objectives[i]
+            if (obj.kind == ObjectiveKind.TERMINAL && obj.hacked) terminalHacked = true
+        }
         val active = terminalHacked || state.objectiveType != ObjectiveType.EXTRACTION
         val accent = if (active) Palette.GREEN else Palette.CYAN
-        for (pos in zone) {
+        for (i in 0 until extractionCells.size) {
+            val pos = extractionCells[i]
             val l = originX + pos.x * cell
             val t = originY + pos.y * cell
             fill.color = Color.argb(if (active) 46 else 26, Color.red(accent), Color.green(accent), Color.blue(accent))
             canvas.drawRect(l + 1f, t + 1f, l + cell - 1f, t + cell - 1f, fill)
             stroke.color = withAlpha(accent, if (active) 170 else 100)
             stroke.strokeWidth = max(1.2f, density)
-            stroke.pathEffect = DashPathEffect(floatArrayOf(cell * 0.12f, cell * 0.09f), 0f)
-            val hasLeft = Pos(pos.x - 1, pos.y) !in zone
-            val hasRight = Pos(pos.x + 1, pos.y) !in zone
-            val hasUp = Pos(pos.x, pos.y - 1) !in zone
-            val hasDown = Pos(pos.x, pos.y + 1) !in zone
+            stroke.pathEffect = extractionDash
+            val hasLeft = !extractionHasCell(pos.x - 1, pos.y)
+            val hasRight = !extractionHasCell(pos.x + 1, pos.y)
+            val hasUp = !extractionHasCell(pos.x, pos.y - 1)
+            val hasDown = !extractionHasCell(pos.x, pos.y + 1)
             if (hasLeft) canvas.drawLine(l + 2f, t + 2f, l + 2f, t + cell - 2f, stroke)
             if (hasRight) canvas.drawLine(l + cell - 2f, t + 2f, l + cell - 2f, t + cell - 2f, stroke)
             if (hasUp) canvas.drawLine(l + 2f, t + 2f, l + cell - 2f, t + 2f, stroke)
@@ -613,9 +689,10 @@ class TacticalMapView(context: Context) : View(context) {
         }
     }
 
-    private fun drawReachability(canvas: Canvas, mapWidth: Int) {
-        if (reachable.isEmpty()) return
-        for (pos in reachable) {
+    private fun drawReachability(canvas: Canvas) {
+        if (reachableCells.isEmpty()) return
+        for (i in 0 until reachableCells.size) {
+            val pos = reachableCells[i]
             val l = originX + pos.x * cell
             val t = originY + pos.y * cell
             fill.color = Color.argb(34, 79, 227, 232)
@@ -630,7 +707,8 @@ class TacticalMapView(context: Context) : View(context) {
     }
 
     private fun drawAbilityOverlay(canvas: Canvas) {
-        for (pos in abilityCells) {
+        for (i in 0 until abilityCellsSnapshot.size) {
+            val pos = abilityCellsSnapshot[i]
             val l = originX + pos.x * cell
             val t = originY + pos.y * cell
             rect.set(l + 2f, t + 2f, l + cell - 2f, t + cell - 2f)
@@ -641,12 +719,14 @@ class TacticalMapView(context: Context) : View(context) {
             canvas.drawRoundRect(rect, cell * 0.12f, cell * 0.12f, stroke)
         }
         val center = abilityCenter ?: return
+        val map = engine?.state?.map ?: return
         for (dy in -abilityRadius..abilityRadius) for (dx in -abilityRadius..abilityRadius) {
             if (max(kotlin.math.abs(dx), kotlin.math.abs(dy)) > abilityRadius) continue
-            val p = Pos(center.x + dx, center.y + dy)
-            if (p.x !in 0 until (engine?.state?.map?.width ?: 0) || p.y !in 0 until (engine?.state?.map?.height ?: 0)) continue
-            val l = originX + p.x * cell
-            val t = originY + p.y * cell
+            val px = center.x + dx
+            val py = center.y + dy
+            if (!map.inBounds(px, py)) continue
+            val l = originX + px * cell
+            val t = originY + py * cell
             fill.color = Color.argb(70, Color.red(abilityTint), Color.green(abilityTint), Color.blue(abilityTint))
             rect.set(l + 2f, t + 2f, l + cell - 2f, t + cell - 2f)
             canvas.drawRoundRect(rect, cell * 0.1f, cell * 0.1f, fill)
@@ -657,7 +737,9 @@ class TacticalMapView(context: Context) : View(context) {
     }
 
     private fun drawObjectives(canvas: Canvas, eng: BattleEngine) {
-        for (obj in eng.state.objectives) {
+        val objectives = eng.state.objectives
+        for (index in 0 until objectives.size) {
+            val obj = objectives[index]
             val cx = originX + (obj.x + 0.5f) * cell
             val cy = originY + (obj.y + 0.5f) * cell
             if (obj.isRelay) {
@@ -687,20 +769,24 @@ class TacticalMapView(context: Context) : View(context) {
                     canvas.drawCircle(cx, cy - cell * 0.12f, cell * 0.1f, fill)
                     stroke.color = Color.argb(190, 255, 170, 160)
                     stroke.strokeWidth = max(1f, density)
-                    canvas.drawArc(RectF(cx - cell * 0.26f, cy - cell * 0.38f, cx + cell * 0.26f, cy + cell * 0.14f), 205f, 130f, false, stroke)
+                    rect2.set(cx - cell * 0.26f, cy - cell * 0.38f, cx + cell * 0.26f, cy + cell * 0.14f)
+                    canvas.drawArc(rect2, 205f, 130f, false, stroke)
                     // Barre de PV
                     val bw = cell * 0.64f
                     val bh = max(2.5f * density, cell * 0.07f)
                     val bx = cx - bw / 2f
                     val by = cy + cell * 0.37f
                     fill.color = Color.rgb(14, 10, 14)
-                    canvas.drawRoundRect(RectF(bx, by, bx + bw, by + bh), bh / 2, bh / 2, fill)
+                    rect.set(bx, by, bx + bw, by + bh)
+                    canvas.drawRoundRect(rect, bh / 2, bh / 2, fill)
                     fill.color = Palette.RED
                     val frac = if (obj.maxHp > 0) obj.hp.toFloat() / obj.maxHp else 0f
-                    canvas.drawRoundRect(RectF(bx, by, bx + bw * frac.coerceIn(0f, 1f), by + bh), bh / 2, bh / 2, fill)
+                    rect.set(bx, by, bx + bw * frac.coerceIn(0f, 1f), by + bh)
+                    canvas.drawRoundRect(rect, bh / 2, bh / 2, fill)
                     tinyText.textSize = cell * 0.19f
                     tinyText.color = Color.rgb(255, 205, 195)
-                    canvas.drawText("R${obj.id + 1}", cx, cy + cell * 0.53f, tinyText)
+                    val labelLen = appendInt(textLabelBuffer, appendText(textLabelBuffer, 0, "R"), obj.id + 1)
+                    canvas.drawText(textLabelBuffer, 0, labelLen, cx, cy + cell * 0.53f, tinyText)
                 }
             } else if (obj.kind == ObjectiveKind.TERMINAL) {
                 glow.color = withAlpha(if (obj.hacked) Palette.GREEN else Palette.CYAN, 48)
@@ -733,10 +819,19 @@ class TacticalMapView(context: Context) : View(context) {
      */
     private fun drawInteractionHighlight(canvas: Canvas, eng: BattleEngine) {
         val pos = interactObjectivePos ?: return
-        val objective = eng.state.objectives.firstOrNull { it.pos == pos } ?: return
+        var objective: Objective? = null
+        val objectives = eng.state.objectives
+        for (i in 0 until objectives.size) {
+            val candidate = objectives[i]
+            if (candidate.pos == pos) {
+                objective = candidate
+                break
+            }
+        }
+        val obj = objective ?: return
         val label = when {
-            objective.isTerminal && !objective.hacked -> "PIRATER"
-            objective.isActiveRelay -> "SABOTER"
+            obj.isTerminal && !obj.hacked -> "PIRATER"
+            obj.isActiveRelay -> "SABOTER"
             else -> return
         }
         val accent = Palette.AMBER
@@ -751,7 +846,7 @@ class TacticalMapView(context: Context) : View(context) {
         canvas.drawRoundRect(rect, cell * 0.14f, cell * 0.14f, fill)
         stroke.color = accent
         stroke.strokeWidth = max(2.2f, density * 1.8f)
-        stroke.pathEffect = DashPathEffect(floatArrayOf(cell * 0.16f, cell * 0.09f), 0f)
+        stroke.pathEffect = interactionDash
         canvas.drawRoundRect(rect, cell * 0.14f, cell * 0.14f, stroke)
         stroke.pathEffect = null
         // Coins pleins pour renforcer le repérage.
@@ -785,25 +880,30 @@ class TacticalMapView(context: Context) : View(context) {
     }
 
     private fun drawTargetRings(canvas: Canvas, eng: BattleEngine) {
-        for (unit in eng.state.units) {
+        val units = eng.state.units
+        for (i in 0 until units.size) {
+            val unit = units[i]
             if (!unit.alive || unit.team != Team.ENEMY) continue
             val chance = targetChances[unit.id] ?: continue
             if (chance <= 0) continue
-            val (cx, cy) = cellCenter(unit.pos)
+            val cx = originX + (unit.pos.x + 0.5f) * cell
+            val cy = originY + (unit.pos.y + 0.5f) * cell
             val r = cell * (if (unit.elite) 0.40f else 0.34f) + cell * 0.08f
             stroke.color = if (chance >= 65) Palette.RED else Palette.AMBER
             stroke.strokeWidth = max(2f, density * 1.7f)
-            stroke.pathEffect = DashPathEffect(floatArrayOf(cell * 0.14f, cell * 0.08f), 0f)
+            stroke.pathEffect = targetEnemyDash
             canvas.drawCircle(cx, cy, r, stroke)
             stroke.pathEffect = null
         }
-        for (obj in eng.state.objectives) {
+        val objectives = eng.state.objectives
+        for (i in 0 until objectives.size) {
+            val obj = objectives[i]
             val chance = targetObjectiveChances[obj.id] ?: continue
             val cx = originX + (obj.x + 0.5f) * cell
             val cy = originY + (obj.y + 0.5f) * cell
             stroke.color = Palette.AMBER
             stroke.strokeWidth = max(2f, density * 1.6f)
-            stroke.pathEffect = DashPathEffect(floatArrayOf(cell * 0.13f, cell * 0.08f), 0f)
+            stroke.pathEffect = targetObjectiveDash
             canvas.drawCircle(cx, cy, cell * 0.42f, stroke)
             stroke.pathEffect = null
         }
@@ -811,17 +911,24 @@ class TacticalMapView(context: Context) : View(context) {
 
     private fun drawUnits(canvas: Canvas, eng: BattleEngine) {
         val state = eng.state
-        val livingPlayerPositions = state.units
-            .filter { it.alive && it.team == Team.PLAYER }
-            .map { it.pos }
-        for (unit in state.units) {
+        val units = state.units
+        for (index in 0 until units.size) {
+            val unit = units[index]
             if (!unit.alive) continue
             // Un ennemi camouflé hors détection n'est pas rendu : sa case ne doit pas être révélée.
             if (unit.team == Team.ENEMY && unit.hidden && unit.markedRounds <= 0) {
-                val detected = livingPlayerPositions.any { it.chebyshevTo(unit.pos) <= 2 }
+                var detected = false
+                for (j in 0 until units.size) {
+                    val other = units[j]
+                    if (other.alive && other.team == Team.PLAYER && other.pos.chebyshevTo(unit.pos) <= 2) {
+                        detected = true
+                        break
+                    }
+                }
                 if (!detected) continue
             }
-            val (cx, cy) = cellCenter(unit.pos)
+            val cx = originX + (unit.pos.x + 0.5f) * cell
+            val cy = originY + (unit.pos.y + 0.5f) * cell
             val selected = unit.id == selectedUnitId
             val radius = cell * when {
                 unit.team == Team.ENEMY && unit.archetype?.isBoss == true -> 0.39f
@@ -834,7 +941,7 @@ class TacticalMapView(context: Context) : View(context) {
             if (selected) {
                 stroke.color = withAlpha(Palette.CYAN, 185)
                 stroke.strokeWidth = max(2.5f, density * 2f)
-                stroke.pathEffect = DashPathEffect(floatArrayOf(cell * 0.13f, cell * 0.07f), cell * 0.06f)
+                stroke.pathEffect = selectedDash
                 canvas.drawCircle(cx, cy, radius + cell * 0.13f, stroke)
                 stroke.pathEffect = null
                 fill.color = withAlpha(Palette.CYAN, 55)
@@ -879,7 +986,7 @@ class TacticalMapView(context: Context) : View(context) {
                 canvas.drawCircle(cx, cy, radius, fill)
                 stroke.color = withAlpha(accent, alpha)
                 stroke.strokeWidth = max(2.2f, density * 1.8f)
-                if (unit.hidden) stroke.pathEffect = DashPathEffect(floatArrayOf(cell * 0.09f, cell * 0.06f), 0f)
+                if (unit.hidden) stroke.pathEffect = hiddenPlayerDash
                 canvas.drawCircle(cx, cy, radius, stroke)
                 stroke.pathEffect = null
                 drawClassGlyph(canvas, unit, cx, cy, radius, accent, alpha)
@@ -896,14 +1003,16 @@ class TacticalMapView(context: Context) : View(context) {
             val bx = cx - bw / 2f
             val by = cy + radius + cell * 0.075f
             fill.color = Color.argb(220, 7, 11, 17)
-            canvas.drawRoundRect(RectF(bx - 1f, by - 1f, bx + bw + 1f, by + bh + 1f), bh, bh, fill)
+            rect.set(bx - 1f, by - 1f, bx + bw + 1f, by + bh + 1f)
+            canvas.drawRoundRect(rect, bh, bh, fill)
             val frac = (unit.hp.toFloat() / unit.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
             fill.color = when {
                 frac <= 0.34f -> Palette.RED
                 frac <= 0.64f -> Palette.AMBER
                 else -> Palette.GREEN
             }
-            canvas.drawRoundRect(RectF(bx, by, bx + bw * frac, by + bh), bh / 2f, bh / 2f, fill)
+            rect.set(bx, by, bx + bw * frac, by + bh)
+            canvas.drawRoundRect(rect, bh / 2f, bh / 2f, fill)
 
             // Points d'action (joueurs)
             if (unit.team == Team.PLAYER) {
@@ -912,7 +1021,8 @@ class TacticalMapView(context: Context) : View(context) {
                     val px = cx - (unit.maxAp * pip * 1.25f) / 2f + i * pip * 1.25f
                     val py = cy - radius - cell * 0.16f
                     fill.color = if (i < unit.ap && unit.alive) Palette.CYAN else Color.argb(150, 40, 58, 74)
-                    canvas.drawRoundRect(RectF(px, py, px + pip, py + pip), pip * 0.3f, pip * 0.3f, fill)
+                    rect.set(px, py, px + pip, py + pip)
+                    canvas.drawRoundRect(rect, pip * 0.3f, pip * 0.3f, fill)
                 }
             }
 
@@ -976,7 +1086,8 @@ class TacticalMapView(context: Context) : View(context) {
             null -> {
                 tinyText.textSize = r * 0.9f
                 tinyText.color = withAlpha(accent, alpha)
-                canvas.drawText(unit.name.take(1), cx, cy + r * 0.32f, tinyText)
+                glyphBuffer[0] = if (unit.name.isNotEmpty()) unit.name[0] else '?'
+                canvas.drawText(glyphBuffer, 0, 1, cx, cy + r * 0.32f, tinyText)
             }
         }
     }
@@ -984,18 +1095,26 @@ class TacticalMapView(context: Context) : View(context) {
     private fun drawStatusBadges(canvas: Canvas, eng: BattleEngine, unit: GameUnit, cx: Float, cy: Float, radius: Float) {
         var slot = 0
         val badgeR = cell * 0.115f
-        fun nextCenter(): Pair<Float, Float> {
+        // Couvert face à la menace la plus proche
+        var nearestPos: Pos? = null
+        var nearestDist = Int.MAX_VALUE
+        val units = eng.state.units
+        for (i in 0 until units.size) {
+            val other = units[i]
+            if (other.alive && other.team != unit.team) {
+                val d = other.pos.chebyshevTo(unit.pos)
+                if (d < nearestDist) {
+                    nearestDist = d
+                    nearestPos = other.pos
+                }
+            }
+        }
+        val nearest = nearestPos
+        val cover = if (nearest != null) eng.state.map.coverBonus(unit.pos, nearest) else 0
+        if (cover > 0) {
             val bx = cx - radius * 0.75f + slot * badgeR * 1.85f
             val by = cy - radius * 0.82f
             slot++
-            return Pair(bx, by)
-        }
-        // Couvert face à la menace la plus proche
-        val enemies = eng.state.units.filter { it.alive && it.team != unit.team }
-        val nearest = enemies.minByOrNull { it.pos.chebyshevTo(unit.pos) }
-        val cover = if (nearest != null) eng.state.map.coverBonus(unit.pos, nearest.pos) else 0
-        if (cover > 0) {
-            val (bx, by) = nextCenter()
             fill.color = Palette.BG_DEEP
             canvas.drawCircle(bx, by, badgeR, fill)
             stroke.color = if (cover >= 35) Palette.AMBER else Palette.CYAN
@@ -1019,7 +1138,9 @@ class TacticalMapView(context: Context) : View(context) {
             }
         }
         if (unit.hunkered) {
-            val (bx, by) = nextCenter()
+            val bx = cx - radius * 0.75f + slot * badgeR * 1.85f
+            val by = cy - radius * 0.82f
+            slot++
             fill.color = Palette.BG_DEEP
             canvas.drawCircle(bx, by, badgeR, fill)
             stroke.color = Palette.AMBER
@@ -1032,18 +1153,22 @@ class TacticalMapView(context: Context) : View(context) {
             canvas.drawPath(path, stroke)
         }
         if (unit.overwatch) {
-            val (bx, by) = nextCenter()
+            val bx = cx - radius * 0.75f + slot * badgeR * 1.85f
+            val by = cy - radius * 0.82f
+            slot++
             fill.color = Palette.BG_DEEP
             canvas.drawCircle(bx, by, badgeR, fill)
             stroke.color = Palette.CYAN
             stroke.strokeWidth = max(1.2f, density)
             canvas.drawCircle(bx, by, badgeR, stroke)
             canvas.drawCircle(bx, by, badgeR * 0.42f, stroke)
-            canvas.drawCircle(bx, by, badgeR * 0.13f, fill.also { it.color = Palette.CYAN })
             fill.color = Palette.CYAN
+            canvas.drawCircle(bx, by, badgeR * 0.13f, fill)
         }
         if (unit.markedRounds > 0) {
-            val (bx, by) = nextCenter()
+            val bx = cx - radius * 0.75f + slot * badgeR * 1.85f
+            val by = cy - radius * 0.82f
+            slot++
             fill.color = Color.rgb(80, 24, 24)
             canvas.drawCircle(bx, by, badgeR, fill)
             stroke.color = Palette.RED
@@ -1054,7 +1179,9 @@ class TacticalMapView(context: Context) : View(context) {
             canvas.drawText("!", bx, by + badgeR * 0.45f, tinyText)
         }
         if (unit.steadyAim) {
-            val (bx, by) = nextCenter()
+            val bx = cx - radius * 0.75f + slot * badgeR * 1.85f
+            val by = cy - radius * 0.82f
+            slot++
             fill.color = Color.rgb(62, 50, 20)
             canvas.drawCircle(bx, by, badgeR, fill)
             stroke.color = Palette.AMBER
@@ -1067,15 +1194,20 @@ class TacticalMapView(context: Context) : View(context) {
     }
 
     private fun drawTargetBadges(canvas: Canvas, eng: BattleEngine) {
-        for (unit in eng.state.units) {
+        val units = eng.state.units
+        for (i in 0 until units.size) {
+            val unit = units[i]
             if (!unit.alive) continue
             val chance = targetChances[unit.id] ?: continue
             if (chance <= 0) continue
-            val (cx, cy) = cellCenter(unit.pos)
+            val cx = originX + (unit.pos.x + 0.5f) * cell
+            val cy = originY + (unit.pos.y + 0.5f) * cell
             val radius = cell * (if (unit.elite) 0.35f else 0.31f)
             drawChanceBadge(canvas, cx, cy - radius - cell * 0.38f, chance, if (chance >= 65) Palette.RED else Palette.AMBER)
         }
-        for (obj in eng.state.objectives) {
+        val objectives = eng.state.objectives
+        for (i in 0 until objectives.size) {
+            val obj = objectives[i]
             val chance = targetObjectiveChances[obj.id] ?: continue
             val cx = originX + (obj.x + 0.5f) * cell
             val cy = originY + (obj.y + 0.5f) * cell - cell * 0.56f
@@ -1094,7 +1226,20 @@ class TacticalMapView(context: Context) : View(context) {
         canvas.drawRoundRect(rect, h * 0.3f, h * 0.3f, stroke)
         tinyText.textSize = h * 0.66f
         tinyText.color = color
-        canvas.drawText("$chance%", cx, cy + h * 0.23f, tinyText)
+        val value = chance.coerceIn(0, 100)
+        var len = 0
+        if (value >= 100) {
+            chanceBuffer[len++] = '1'
+            chanceBuffer[len++] = '0'
+            chanceBuffer[len++] = '0'
+        } else if (value >= 10) {
+            chanceBuffer[len++] = (48 + value / 10).toChar()
+            chanceBuffer[len++] = (48 + value % 10).toChar()
+        } else {
+            chanceBuffer[len++] = (48 + value).toChar()
+        }
+        chanceBuffer[len++] = '%'
+        canvas.drawText(chanceBuffer, 0, len, cx, cy + h * 0.23f, tinyText)
     }
 
     private fun drawLegend(canvas: Canvas, eng: BattleEngine) {
@@ -1109,5 +1254,20 @@ class TacticalMapView(context: Context) : View(context) {
 
     companion object {
         private const val SHOT_ANIMATION_MS = 650L
+        private val STATION_PALETTE = BiomePalette(
+            Color.rgb(15, 27, 40), Color.rgb(12, 22, 34), Color.rgb(31, 53, 72), Color.rgb(5, 9, 15),
+            Color.rgb(33, 54, 73), Color.rgb(58, 86, 108), Color.rgb(58, 75, 92), Color.rgb(92, 130, 152),
+            Color.rgb(79, 227, 232)
+        )
+        private val COLONY_PALETTE = BiomePalette(
+            Color.rgb(27, 22, 18), Color.rgb(22, 18, 15), Color.rgb(65, 46, 34), Color.rgb(8, 7, 8),
+            Color.rgb(62, 50, 41), Color.rgb(102, 80, 62), Color.rgb(97, 65, 38), Color.rgb(154, 107, 63),
+            Color.rgb(245, 184, 75)
+        )
+        private val HIVE_PALETTE = BiomePalette(
+            Color.rgb(20, 17, 30), Color.rgb(15, 13, 24), Color.rgb(56, 37, 76), Color.rgb(6, 5, 12),
+            Color.rgb(55, 36, 74), Color.rgb(99, 62, 128), Color.rgb(74, 43, 96), Color.rgb(132, 80, 166),
+            Color.rgb(186, 122, 255)
+        )
     }
 }

@@ -2667,4 +2667,224 @@ class BattleEngineTest {
         assertEquals(snapshot(reference), snapshot(restored))
         assertEquals(reference.rngState(), restored.rngState())
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // Helpers de consultation (source unique des règles pour l'interface)
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `helpers de consultation exposent les constantes et les bonus de doctrine`() {
+        val plain = engine(listOf(mkUnit(1, Team.PLAYER, 1, 1)))
+        assertEquals(2, plain.hiddenShootRange())
+        assertEquals(8, plain.detectionRange())
+        assertEquals(20, plain.hunkerPenalty())
+        assertEquals(25, plain.steadyAimBonus())
+        assertEquals(5, plain.relayInteractDamage())
+        assertEquals(5, plain.grenadeRange())
+        assertEquals(6, plain.repairRange())
+        assertEquals(9, plain.markRange())
+        assertEquals(2, plain.markRounds())
+        assertEquals(1, plain.grenadeRadius(Team.PLAYER))
+        assertEquals(1, plain.grenadeRadius(Team.ENEMY))
+        assertEquals(4, plain.grenadeDamage(Team.PLAYER))
+        assertEquals(4, plain.grenadeDamage(Team.ENEMY))
+        assertEquals(5, plain.repairAmount())
+        assertEquals(20, plain.markBonusFor(Team.PLAYER))
+        assertEquals(20, plain.markBonusFor(Team.ENEMY))
+
+        val boosted = engine(
+            listOf(mkUnit(1, Team.PLAYER, 1, 1)),
+            doctrine = SquadBonuses(
+                grenadeRadiusBonus = 1,
+                grenadeDamageBonus = 2,
+                repairBonus = 2,
+                markBonus = 5
+            )
+        )
+        assertEquals(2, boosted.grenadeRadius(Team.PLAYER))
+        assertEquals(1, boosted.grenadeRadius(Team.ENEMY))
+        assertEquals(6, boosted.grenadeDamage(Team.PLAYER))
+        assertEquals(4, boosted.grenadeDamage(Team.ENEMY))
+        assertEquals(7, boosted.repairAmount())
+        assertEquals(25, boosted.markBonusFor(Team.PLAYER))
+        assertEquals(20, boosted.markBonusFor(Team.ENEMY))
+    }
+
+    @Test
+    fun `objectiveHitChance correspond a shootObjective et canTargetObjective a l eligibilite`() {
+        fun build(seed: Long = 5L, attacker: Unit = mkUnit(1, Team.PLAYER, 1, 1, weapon = wpn(range = 10), steadyAim = true), relayPos: Pos = Pos(11, 1)): BattleEngine =
+            engine(
+                listOf(attacker),
+                objective = ObjectiveType.SABOTAGE,
+                objectives = listOf(relay(id = 50, x = relayPos.x, y = relayPos.y)),
+                seed = seed
+            )
+
+        val e = build()
+        assertTrue(e.canTargetObjective(1, 50))
+        // Distance 10, portée optimale 6 : pénalité 12, base 80 - 12 = 68, +25 visée stable = 93.
+        assertEquals(93, e.objectiveHitChance(1, 50))
+        val missSeed = findSeed(1L, 500) { seed ->
+            val probe = build(seed)
+            probe.shootObjective(1, 50)
+            probe.state.log.any { it.contains("93%") }
+        }
+        val miss = build(missSeed)
+        assertEquals(93, miss.objectiveHitChance(1, 50))
+        assertTrue(miss.shootObjective(1, 50).success)
+        assertTrue(miss.state.log.any { it.contains("93%") })
+        assertFalse(miss.canTargetObjective(1, 50))
+        assertFalse(miss.shootObjective(1, 50).success)
+
+        // Bonus de visée stable clampe à 95 % à courte portée.
+        assertEquals(95, build(relayPos = Pos(3, 1)).objectiveHitChance(1, 50))
+
+        // Hors portée, ligne de vue bloquée, unité morte ou relais inactif : 0 et non ciblable.
+        val short = engine(
+            listOf(mkUnit(1, Team.PLAYER, 1, 1, weapon = wpn(range = 5), steadyAim = true)),
+            objective = ObjectiveType.SABOTAGE,
+            objectives = listOf(relay(id = 50, x = 11, y = 1))
+        )
+        assertEquals(0, short.objectiveHitChance(1, 50))
+        assertFalse(short.canTargetObjective(1, 50))
+
+        val blocked = engine(
+            listOf(mkUnit(1, Team.PLAYER, 1, 1, weapon = wpn(range = 10), steadyAim = true)),
+            map = wallMap(walls = listOf(Pos(3, 1))),
+            objective = ObjectiveType.SABOTAGE,
+            objectives = listOf(relay(id = 50, x = 5, y = 1))
+        )
+        assertEquals(0, blocked.objectiveHitChance(1, 50))
+        assertFalse(blocked.canTargetObjective(1, 50))
+
+        val dead = engine(
+            listOf(mkUnit(1, Team.PLAYER, 1, 1, alive = false), mkUnit(2, Team.PLAYER, 2, 1)),
+            objective = ObjectiveType.SABOTAGE,
+            objectives = listOf(relay(id = 50, x = 3, y = 1))
+        )
+        assertEquals(0, dead.objectiveHitChance(1, 50))
+        assertFalse(dead.canTargetObjective(1, 50))
+        assertEquals(0, dead.objectiveHitChance(99, 50))
+        assertFalse(dead.canTargetObjective(2, 51))
+
+        val spent = engine(
+            listOf(mkUnit(1, Team.PLAYER, 1, 1, weapon = wpn(range = 10), ap = 0)),
+            objective = ObjectiveType.SABOTAGE,
+            objectives = listOf(relay(id = 50, x = 5, y = 1))
+        )
+        assertEquals(80, spent.objectiveHitChance(1, 50))
+        assertFalse(spent.canTargetObjective(1, 50))
+    }
+
+    @Test
+    fun `isSpotted canHide et hide partagent la meme regle de detection`() {
+        val boundaryIn = engine(listOf(mkUnit(1, Team.PLAYER, 1, 1), mkUnit(2, Team.ENEMY, 9, 1)))
+        assertTrue(boundaryIn.isSpotted(1))
+        assertFalse(boundaryIn.canHide(1))
+        val spottedHide = boundaryIn.hide(1)
+        assertFalse(spottedHide.success)
+        assertFalse(boundaryIn.unit(1)!!.hidden)
+
+        val boundaryOut = engine(listOf(mkUnit(1, Team.PLAYER, 1, 1), mkUnit(2, Team.ENEMY, 10, 1)))
+        assertFalse(boundaryOut.isSpotted(1))
+        assertTrue(boundaryOut.canHide(1))
+        assertTrue(boundaryOut.hide(1).success)
+        assertTrue(boundaryOut.unit(1)!!.hidden)
+        assertFalse(boundaryOut.canHide(1))
+
+        val blocked = engine(
+            listOf(mkUnit(1, Team.PLAYER, 1, 1), mkUnit(2, Team.ENEMY, 5, 1)),
+            map = wallMap(walls = listOf(Pos(3, 1)))
+        )
+        assertFalse(blocked.isSpotted(1))
+        assertTrue(blocked.canHide(1))
+        assertTrue(blocked.hide(1).success)
+
+        val hiddenSelf = engine(listOf(mkUnit(1, Team.PLAYER, 1, 1, hidden = true), mkUnit(2, Team.ENEMY, 10, 1)))
+        assertFalse(hiddenSelf.canHide(1))
+        assertFalse(hiddenSelf.hide(1).success)
+    }
+
+    @Test
+    fun `capacites effectives suivent les helpers de rayon degats reparation et marquage`() {
+        val doctrine = SquadBonuses(
+            grenadeRadiusBonus = 1,
+            grenadeDamageBonus = 2,
+            repairBonus = 2,
+            markBonus = 5
+        )
+
+        // Grenade : rayon 2 et dégâts 6 sous doctrine ; une cible à 2 cases du point d'impact est touchée,
+        // une cible à 3 cases ne l'est pas.
+        val grenade = engine(
+            listOf(
+                mkUnit(1, Team.PLAYER, 1, 1, ability = AbilityType.FRAG_GRENADE, charges = 1),
+                mkUnit(2, Team.ENEMY, 8, 1),
+                mkUnit(3, Team.ENEMY, 3, 1)
+            ),
+            doctrine = doctrine
+        )
+        assertEquals(2, grenade.grenadeRadius(Team.PLAYER))
+        assertEquals(6, grenade.grenadeDamage(Team.PLAYER))
+        assertTrue(grenade.useAbility(1, Pos(6, 1)).success)
+        assertEquals(4, grenade.unit(2)!!.hp)
+        assertEquals(10, grenade.unit(3)!!.hp)
+        val grenadeTooFar = engine(
+            listOf(mkUnit(1, Team.PLAYER, 1, 1, ability = AbilityType.FRAG_GRENADE, charges = 1)),
+            doctrine = doctrine
+        )
+        assertFalse(grenadeTooFar.useAbility(1, Pos(7, 1)).success)
+
+        // Nano-réparation : +7 PV sous doctrine, allié à PV max refusé via fullHpRepairTarget.
+        val repair = engine(
+            listOf(
+                mkUnit(1, Team.PLAYER, 1, 1, ability = AbilityType.NANO_REPAIR, charges = 1),
+                mkUnit(2, Team.PLAYER, 5, 1, hp = 5, maxHp = 20),
+                mkUnit(3, Team.PLAYER, 7, 1, hp = 10, maxHp = 10)
+            ),
+            doctrine = doctrine
+        )
+        assertEquals(7, repair.repairAmount())
+        assertTrue(repair.canRepair(1, Pos(5, 1)))
+        assertFalse(repair.canRepair(1, Pos(7, 1)))
+        assertNull(repair.fullHpRepairTarget(1, Pos(5, 1)))
+        assertNotNull(repair.fullHpRepairTarget(1, Pos(7, 1)))
+        assertTrue(repair.useAbility(1, Pos(5, 1)).success)
+        assertEquals(12, repair.unit(2)!!.hp)
+        val fullAlly = engine(
+            listOf(
+                mkUnit(1, Team.PLAYER, 1, 1, ability = AbilityType.NANO_REPAIR, charges = 1),
+                mkUnit(2, Team.PLAYER, 2, 1, hp = 10, maxHp = 10)
+            )
+        )
+        assertFalse(fullAlly.useAbility(1, Pos(2, 1)).success)
+        assertEquals(1, fullAlly.unit(1)!!.abilityCharges)
+
+        // Marquage : bonus de doctrine +25 pour l'escouade joueur, cible marquée 2 tours.
+        val mark = engine(
+            listOf(
+                mkUnit(1, Team.PLAYER, 1, 1, aim = 50, ability = AbilityType.MARK_TARGET, charges = 1),
+                mkUnit(2, Team.ENEMY, 5, 1),
+                mkUnit(3, Team.ENEMY, 11, 1)
+            ),
+            doctrine = doctrine
+        )
+        assertEquals(25, mark.markBonusFor(Team.PLAYER))
+        assertEquals(50, mark.hitChance(1, 2))
+        assertTrue(mark.canMark(1, Pos(5, 1)))
+        assertFalse(mark.canMark(1, Pos(11, 1)))
+        assertTrue(mark.useAbility(1, Pos(5, 1)).success)
+        assertEquals(2, mark.unit(2)!!.markedRounds)
+        assertEquals(75, mark.hitChance(1, 2))
+
+        val blockedMark = engine(
+            listOf(
+                mkUnit(1, Team.PLAYER, 1, 1, ability = AbilityType.MARK_TARGET, charges = 1),
+                mkUnit(2, Team.ENEMY, 5, 1)
+            ),
+            map = wallMap(walls = listOf(Pos(3, 1)))
+        )
+        assertFalse(blockedMark.canMark(1, Pos(5, 1)))
+        assertFalse(blockedMark.useAbility(1, Pos(5, 1)).success)
+    }
 }
