@@ -1,5 +1,6 @@
 package com.spacetactics.app.ui
 
+import com.spacetactics.app.R
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -25,58 +26,58 @@ object GuideContent {
             setPadding(context.dp(1f), 0, context.dp(1f), context.dp(10f))
         }
 
-        root.addSection(context, "Objectif et déroulement", Palette.CYAN) {
-            addView(bullet(context, "But", "Remplissez l'objectif de la mission avant d'être éliminé : éliminer les hostiles, détruire les relais, pirater puis extraire l'escouade, ou tenir jusqu'au tour indiqué.", Palette.CYAN))
-            addView(bullet(context, "Tour", "Chaque opérateur dispose de 2 PA par tour. Déplacement : 1 PA par case. Tirer, utiliser une capacité, se mettre à couvert, se camoufler ou passer terminent l'action de l'unité.", Palette.CYAN))
-            addView(bullet(context, "Adversaire", "L'IA ennemie utilise exactement les mêmes règles de portée, de couvert et de ligne de vue que vous.", Palette.CYAN))
+        root.addSection(context, context.getString(R.string.guide_objectif_et_deroulement), Palette.CYAN) {
+            addView(bullet(context, context.getString(R.string.guide_but), context.getString(R.string.guide_remplissez_l_objectif_de_la_mission_avant), Palette.CYAN))
+            addView(bullet(context, context.getString(R.string.guide_tour), context.getString(R.string.guide_chaque_operateur_dispose_de_2_pa_par), Palette.CYAN))
+            addView(bullet(context, context.getString(R.string.guide_adversaire), context.getString(R.string.guide_l_ia_ennemie_utilise_exactement_les_memes), Palette.CYAN))
         }
 
-        root.addSection(context, "Légende du plateau", Palette.AMBER) {
-            addView(legendRow(context, "Déplacement", "Cases cyan : destinations accessibles pour 1 PA par case. Le déplacement peut être scindé autour d'une action.", Palette.CYAN))
-            addView(legendRow(context, "Ciblage", "Cercle et pourcentage : cible valide et chance de toucher, couvert, distance et bonus compris.", Palette.RED))
-            addView(legendRow(context, "Grenade", "Zone ambre : premier appui pour viser, second pour confirmer. Toutes les unités vivantes dans la zone sont touchées, alliés compris, sauf le lanceur ; le décor est détruit.", Palette.AMBER))
-            addView(legendRow(context, "Soin", "Allié blessé surligné en vert : cible de la nano-réparation. Un allié au maximum de ses PV est refusé.", Palette.GREEN))
-            addView(legendRow(context, "Marquage", "Hostile surligné en violet : cible du marquage, qui donne +20 visée pendant 2 tours.", Palette.VIOLET))
-            addView(legendRow(context, "Couvert", "◆ demi-couvert +20 défense · ⬟ couvert lourd +35 · accroupi +20. Un tir raté peut user le couvert voisin.", Palette.CYAN, swatch = true))
-            addView(legendRow(context, "Explosifs", "● baril rouge : explosion en chaîne de rayon 2. Murs et caisses destructibles peuvent s'effondrer.", Color.rgb(255, 140, 70), swatch = true))
-            addView(legendRow(context, "Objectifs", "Relais : à détruire. Terminal : à pirater en étant adjacent. Zone d'évacuation : y conduire tous les survivants.", Palette.GREEN, swatch = true))
-            addView(legendRow(context, "Camouflage", "Unité cachée : non ciblable au-delà de 2 cases. Un tir, une capacité ou un ennemi proche la révèle.", Palette.VIOLET, swatch = true))
-            addView(legendRow(context, "Unités", "Cercles : opérateurs · hexagones : hostiles. Les badges indiquent couvert, alerte, camouflage, visée stable ou marquage.", Palette.TEXT, swatch = false))
+        root.addSection(context, context.getString(R.string.guide_legende_du_plateau), Palette.AMBER) {
+            addView(legendRow(context, context.getString(R.string.guide_deplacement), context.getString(R.string.guide_cases_cyan_destinations_accessibles_pour_1_pa), Palette.CYAN))
+            addView(legendRow(context, context.getString(R.string.guide_ciblage), context.getString(R.string.guide_cercle_et_pourcentage_cible_valide_et_chance), Palette.RED))
+            addView(legendRow(context, context.getString(R.string.guide_grenade), context.getString(R.string.guide_zone_ambre_premier_appui_pour_viser_second), Palette.AMBER))
+            addView(legendRow(context, context.getString(R.string.guide_soin), context.getString(R.string.guide_allie_blesse_surligne_en_vert_cible_de), Palette.GREEN))
+            addView(legendRow(context, context.getString(R.string.guide_marquage), context.getString(R.string.guide_hostile_surligne_en_violet_cible_du_marquage), Palette.VIOLET))
+            addView(legendRow(context, context.getString(R.string.guide_couvert), context.getString(R.string.guide_demi_couvert_20_defense_couvert_lourd_35), Palette.CYAN, swatch = true))
+            addView(legendRow(context, context.getString(R.string.guide_explosifs), context.getString(R.string.guide_baril_rouge_explosion_en_chaine_de_rayon), Color.rgb(255, 140, 70), swatch = true))
+            addView(legendRow(context, context.getString(R.string.guide_objectifs), context.getString(R.string.guide_relais_a_detruire_terminal_a_pirater_en), Palette.GREEN, swatch = true))
+            addView(legendRow(context, context.getString(R.string.guide_camouflage), context.getString(R.string.guide_unite_cachee_non_ciblable_au_dela_de), Palette.VIOLET, swatch = true))
+            addView(legendRow(context, context.getString(R.string.guide_unites), context.getString(R.string.guide_cercles_operateurs_hexagones_hostiles_les_badges_indiquent), Palette.TEXT, swatch = false))
         }
 
-        root.addSection(context, "Actions de combat", Palette.CYAN) {
-            addView(bullet(context, "Tirer", "Un seul tir par tour ; il consomme toute l'action. La chance de toucher est affichée avant de tirer. Un tir raté peut endommager le couvert destructible de la cible.", Palette.CYAN))
-            addView(bullet(context, "Capacité", "Une charge au départ (deux au niveau 4 pour certaines classes). Grenade : 4 DGT de base dans une zone d'une case (3×3), toutes unités sauf le lanceur, alliés compris, et destruction du décor ; rayon 2 (5×5) après recherche. Tir calibré : +25 visée au prochain tir, y compris sur un relais. Nano-réparation : soigne un allié blessé à 6 cases, refus à PV max. Marquage : +20 visée contre la cible pendant 2 tours.", Palette.AMBER))
-            addView(bullet(context, "Alerte", "Termine l'unité. Tire automatiquement sur le premier hostile qui se déplace à vue, avec −10 au tir. Exige de ne pas avoir déjà tiré.", Palette.CYAN))
-            addView(bullet(context, "À couvert", "Termine l'unité. Accroupi jusqu'au prochain tour : +20 défense.", Palette.AMBER))
-            addView(bullet(context, "Camouflage", "Termine l'unité. Impossible si un ennemi vous voit. Hors de vue, vous n'êtes plus ciblable au-delà de 2 cases.", Palette.VIOLET))
-            addView(bullet(context, "Passer / Fin de tour", "Passer termine l'unité courante. Fin de tour cède la main à l'ennemi pour toutes les unités.", Palette.MUTED))
-            addView(context.label("Chaque grand bouton sous la carte affiche son effet et, lorsqu'il est grisé, la raison exacte de son indisponibilité.", 10f, Palette.DIM).apply {
+        root.addSection(context, context.getString(R.string.guide_actions_de_combat), Palette.CYAN) {
+            addView(bullet(context, context.getString(R.string.guide_tirer), context.getString(R.string.guide_un_seul_tir_par_tour_il_consomme), Palette.CYAN))
+            addView(bullet(context, context.getString(R.string.guide_capacite), context.getString(R.string.guide_une_charge_au_depart_deux_au_niveau), Palette.AMBER))
+            addView(bullet(context, context.getString(R.string.guide_alerte), context.getString(R.string.guide_termine_l_unite_tire_automatiquement_sur_le), Palette.CYAN))
+            addView(bullet(context, context.getString(R.string.guide_a_couvert), context.getString(R.string.guide_termine_l_unite_accroupi_jusqu_au_prochain), Palette.AMBER))
+            addView(bullet(context, context.getString(R.string.guide_camouflage), context.getString(R.string.guide_termine_l_unite_impossible_si_un_ennemi), Palette.VIOLET))
+            addView(bullet(context, context.getString(R.string.guide_passer_fin_de_tour), context.getString(R.string.guide_passer_termine_l_unite_courante_fin_de), Palette.MUTED))
+            addView(context.label(context.getString(R.string.guide_chaque_grand_bouton_sous_la_carte_affiche), 10f, Palette.DIM).apply {
                 setPadding(0, context.dp(3f), 0, 0)
             })
         }
 
-        root.addSection(context, "Base, ressources et achats", Palette.AMBER) {
-            addView(bullet(context, "CR", "Crédits : amélioration des modules et recrutement.", Palette.CYAN))
-            addView(bullet(context, "AL", "Alliages : modules, recherches et recrutement.", Palette.TEXT))
-            addView(bullet(context, "XE", "Xénon : modules avancés et recherches.", Palette.VIOLET))
-            addView(bullet(context, "SC", "Science : uniquement les recherches. Gagnée en missions et augmentée par le Laboratoire.", Palette.AMBER))
-            addView(bullet(context, "Modules", "Quatre modules, trois niveaux chacun. Chaque niveau au-delà du premier exige le QG au même niveau. QG : +10 % récompenses par niveau. Caserne : effectif maximal 4 → 6 → 8. Atelier : +1 dégâts à distance et +1 armure par niveau. Laboratoire : +25 % science par niveau.", Palette.AMBER))
-            addView(bullet(context, "Recherche", "Une recherche est immédiate et définitive : son effet s'applique aussitôt à toute l'escouade. Chaque faction possède son propre arbre de 10 technologies, avec des prérequis à respecter.", Palette.CYAN))
-            addView(bullet(context, "Recrutement", "Coût : 110 CR + 15 AL. La recrue rejoint l'escouade au niveau 1 ; seuls les 4 meilleurs éléments (niveau puis XP) sont déployés. Une recrue ou une amélioration bloquée indique la ressource manquante ou l'installation à améliorer.", Palette.CYAN))
+        root.addSection(context, context.getString(R.string.guide_base_ressources_et_achats), Palette.AMBER) {
+            addView(bullet(context, context.getString(R.string.guide_cr), context.getString(R.string.guide_credits_amelioration_des_modules_et_recrutement), Palette.CYAN))
+            addView(bullet(context, context.getString(R.string.guide_al), context.getString(R.string.guide_alliages_modules_recherches_et_recrutement), Palette.TEXT))
+            addView(bullet(context, context.getString(R.string.guide_xe), context.getString(R.string.guide_xenon_modules_avances_et_recherches), Palette.VIOLET))
+            addView(bullet(context, context.getString(R.string.guide_sc), context.getString(R.string.guide_science_uniquement_les_recherches_gagnee_en_missions), Palette.AMBER))
+            addView(bullet(context, context.getString(R.string.guide_modules), context.getString(R.string.guide_quatre_modules_trois_niveaux_chacun_chaque_niveau), Palette.AMBER))
+            addView(bullet(context, context.getString(R.string.guide_recherche), context.getString(R.string.guide_une_recherche_est_immediate_et_definitive_son), Palette.CYAN))
+            addView(bullet(context, context.getString(R.string.guide_recrutement), context.getString(R.string.guide_cout_110_cr_15_al_la_recrue), Palette.CYAN))
         }
 
-        root.addSection(context, "Campagne et escarmouche", Palette.GREEN) {
-            addView(bullet(context, "Campagne", "Trois factions jouables, huit missions scénarisées et dix technologies par faction. La campagne est sauvegardée automatiquement après chaque bataille et chaque achat.", Palette.GREEN))
-            addView(bullet(context, "Défaite", "En cas de défaite, l'escouade est conservée et l'assaut suivant bénéficie d'un renseignement affiné : un hostile en moins et un nouveau terrain.", Palette.GREEN))
-            addView(bullet(context, "Escarmouche", "Bataille libre entièrement paramétrable : objectif, biome, faction adverse, difficulté, taille de carte, densité ennemie et graine. Terrain, hostiles et butin de départ varient d'une partie à l'autre.", Palette.GREEN))
+        root.addSection(context, context.getString(R.string.guide_campagne_et_escarmouche), Palette.GREEN) {
+            addView(bullet(context, context.getString(R.string.guide_campagne), context.getString(R.string.guide_trois_factions_jouables_huit_missions_scenarisees_et), Palette.GREEN))
+            addView(bullet(context, context.getString(R.string.guide_defaite), context.getString(R.string.guide_en_cas_de_defaite_l_escouade_est), Palette.GREEN))
+            addView(bullet(context, context.getString(R.string.guide_escarmouche), context.getString(R.string.guide_bataille_libre_entierement_parametrable_objectif_biome_faction), Palette.GREEN))
         }
 
-        root.addSection(context, "Conseils tactiques", Palette.VIOLET) {
-            addView(bullet(context, "Flanquer", "Un ennemi sans couvert tombe vite : déplacez un opérateur sur son flanc avant d'ouvrir le feu.", Palette.VIOLET))
-            addView(bullet(context, "Terrain", "Les barils explosifs blessent les deux camps et enchaînent les explosions : visez-les quand plusieurs hostiles sont proches.", Palette.VIOLET))
-            addView(bullet(context, "Discipline", "L'alerte est précieuse pour fermer un couloir, mais elle se consume au premier hostile qui bouge à vue.", Palette.VIOLET))
-            addView(bullet(context, "Survie", "Le camouflage ne protège ni d'une grenade ni d'une explosion. Changez de position après avoir tiré.", Palette.VIOLET))
+        root.addSection(context, context.getString(R.string.guide_conseils_tactiques), Palette.VIOLET) {
+            addView(bullet(context, context.getString(R.string.guide_flanquer), context.getString(R.string.guide_un_ennemi_sans_couvert_tombe_vite_deplacez), Palette.VIOLET))
+            addView(bullet(context, context.getString(R.string.guide_terrain), context.getString(R.string.guide_les_barils_explosifs_blessent_les_deux_camps), Palette.VIOLET))
+            addView(bullet(context, context.getString(R.string.guide_discipline), context.getString(R.string.guide_l_alerte_est_precieuse_pour_fermer_un), Palette.VIOLET))
+            addView(bullet(context, context.getString(R.string.guide_survie), context.getString(R.string.guide_le_camouflage_ne_protege_ni_d_une), Palette.VIOLET))
         }
         return root
     }

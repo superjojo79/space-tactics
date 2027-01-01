@@ -339,11 +339,19 @@ SpaceTactic/
 │       ├── ai/EnemyAi.kt              # planification tactique ennemie
 │       └── campaign/                  # campagne, modules, recherches, sauvegarde
 ├── app/                               # Android natif (Activity + Views + Canvas)
-│   └── src/main/java/com/spacetactics/app/
-│       ├── MainActivity.kt            # menu, guide, QG, briefing, escarmouche, rapports
-│       ├── data/CampaignStore.kt      # codec JSON v2, migration v1 + SharedPreferences
-│       ├── data/BattleStore.kt        # instantané JSON de bataille en cours + SharedPreferences
-│       └── ui/                        # UiKit, TacticalMapView, BattleScreen, GuideUi
+│   ├── src/main/java/com/spacetactics/app/
+│   │   ├── MainActivity.kt            # cycle de vie, navigation, persistance, état d'instance
+│   │   ├── data/CampaignStore.kt      # codec JSON v2, migration v1 + SharedPreferences
+│   │   ├── data/BattleStore.kt        # instantané JSON de bataille en cours + SharedPreferences
+│   │   └── ui/
+│   │       ├── screens/               # menu, guide, QG et onglets, briefing, escarmouche, rapports
+│   │       ├── BattleScreen.kt        # coordinateur moteur/carte, modes et boucle ennemie
+│   │       ├── battle/                # ActionTile, BattleHud, BattleOverlays
+│   │       ├── TacticalMapView.kt     # coordinateur Canvas, animations et libellés en cache
+│   │       ├── map/                   # renderers tuiles, objectifs, unités, cibles et tirs
+│   │       ├── UiKit.kt
+│   │       └── GuideUi.kt
+│   └── src/main/res/values/strings.xml # textes d'interface de :app, sections et préfixes par écran
 ├── scripts/mutation-test.py           # tests de mutation ciblés sur :core
 ├── docs/                              # architecture et game design
 └── .github/workflows/                 # CI, sécurité, Dependabot
@@ -353,6 +361,9 @@ Principes directeurs :
 
 - Toute la logique de jeu vit dans `:core`, testable sur JVM sans émulateur.
 - `:app` ne fait que de la présentation et de la persistance ; aucun calcul de règle n'y est dupliqué. Chaque tir résolu ajoute un `ShotEvent` dans `:core` (tireur, cible, touche, critique, dégâts, bouclier, élimination, objectif). `consumeShotEvents()` fournit toute la file dans l'ordre chronologique et l'interface enchaîne les animations sur le plateau, y compris plusieurs Overwatch pendant un même déplacement.
+- `MainActivity` reste concentrée sur le cycle de vie, la navigation, la persistance et l'état d'instance. Les écrans sont des classes dédiées dans `ui/screens/`, les composants de combat dans `ui/battle/` et les renderers Canvas dans `ui/map/`.
+- Les renderers de `TacticalMapView` ne lisent aucune ressource dans `onDraw()` : les libellés sont mis en cache par la vue, les dégradés et pointillés aussi, et les `RectF`/tampons sont réutilisés.
+- Tous les textes d'interface de `:app` sont externalisés dans `app/src/main/res/values/strings.xml` (sections commentées et préfixes `app_`, `menu_`, `setup_`, `base_`, `briefing_`, `skirmish_`, `report_`, `battle_`, `guide_`, `common_`). Les messages de `:core`, les clés de persistance et les tags E2E ne sont pas déplacés.
 - Le guide « TUTORIEL & LÉGENDE » est construit par `GuideUi.kt` et partagé entre l'écran du menu et l'aide en bataille.
 - L'état de bataille est une structure de données sérialisable et déterministe pour une graine donnée.
 - Le codec de sauvegarde est versionné (v2), valide la faction, les classes du roster et les technologies de la faction, borne les valeurs numériques et rejette les données corrompues sans planter ; une sauvegarde v1 sans faction est migrée automatiquement vers l'Arche humaine. Le champ optionnel `selectedSquad` (ids de roster ordonnés, max 4) est ignoré s'il manque, filtré et dédoublonné à la lecture.
@@ -477,7 +488,7 @@ Cette version 1.2.0 ajoute le tutoriel et la légende, les explications d'action
 
 ### Interface et accessibilité
 
-- L'interface est exclusivement en français et les textes sont pour l'essentiel intégrés au code Kotlin ; ils ne sont pas encore externalisés dans `strings.xml`. L'architecture permet l'internationalisation, mais aucune traduction n'est fournie à ce jour.
+- L'interface est exclusivement en français : les textes de `:app` sont externalisés dans `app/src/main/res/values/strings.xml`, tandis que les messages de règles de `:core` restent dans leur module. L'architecture permet l'internationalisation, mais aucune traduction n'est fournie à ce jour.
 - Il n'y a ni musique, ni bruitages, ni doublage : l'ambiance repose uniquement sur la direction artistique, la palette sombre, les effets visuels et les textes.
 - L'accessibilité est limitée au confort visuel de base (contrastes, cibles tactiles généreuses, taille de texte lisible) : pas de mode daltonisme dédié, pas de remappage des commandes, pas de retour haptique avancé ni d'audiodescription.
 - Le tutoriel est un guide consultable (menu principal et bouton « ? AIDE » en bataille) : il décrit toutes les mécaniques, mais il n'existe pas encore de tutoriel interactif pas-à-pas qui déclenche les actions lors d'une première campagne.
