@@ -10,12 +10,13 @@ Space Tactics est une application Android native en Kotlin, organisée en deux m
 ```text
 ┌───────────────────────────────────────────────────────────────┐
 │                        :app (Android)                         │
-│  MainActivity ── Menu / Guide / QG / Briefing / Escarmouche    │
-│       │                                                        │
-│       ├── BattleScreen ── TacticalMapView (Canvas + animation) │
-│       │        │                                              │
+│  MainActivity ── cycle de vie / navigation / persistance      │
+│       ├── ui/screens/* ── un écran ou onglet par fichier       │
+│       ├── BattleScreen ── ui/battle/* ── TacticalMapView       │
+│       │        │                    └── ui/map/* (renderers)   │
 │       │        ├── boucle IA asynchrone (Handler)             │
 │       │        └── GuideUi (aide en superposition)            │
+│       ├── res/values/strings.xml ── textes d'interface :app   │
 │       └── CampaignStore ── CampaignCodec (JSON) ── SharedPrefs │
 └───────────────────────────┬───────────────────────────────────┘
                             │ API de :core
@@ -111,9 +112,18 @@ L'IA est encapsulée dans un `try/catch` de sécurité : une erreur inattendue r
 
 ## Module `:app`
 
+### Découpage de l'interface
+
+Les vues programmatiques sont réparties par responsabilité :
+
+- `ui/screens/` contient `MainMenuScreen`, `GuideScreen`, `CampaignSetupScreen`, `BaseHqScreen`, `OperationsTabScreen`, `BaseModulesTabScreen`, `ResearchTabScreen`, `SquadTabScreen`, `BriefingScreen`, `SkirmishSetupScreen`, `CampaignReportScreen` et `SkirmishReportScreen`. Chaque classe construit son écran ou son onglet et reçoit l'activité pour la navigation ; les règles restent dans `:core`.
+- `ui/battle/` contient les composants de combat : `ActionTile` (tuile d'action et états), `BattleHud` (fiche, objectif, journal et barre d'actions) et `BattleOverlays` (guide, résultat et abandon). `BattleScreen` reste le coordinateur du moteur, de la carte, des modes de ciblage et de la boucle ennemie.
+- `ui/map/` contient les renderers persistants de `TacticalMapView` : `TileRenderer`, `ObjectiveRenderer`, `UnitRenderer`, `TargetRenderer`, `ShotRenderer` et les utilitaires `MapDrawUtils`. Aucun renderer ne lit de ressource Android pendant le dessin.
+- `res/values/strings.xml` externalise tous les textes d'interface de `:app`, avec sections commentées et préfixes `app_`, `menu_`, `setup_`, `base_`, `briefing_`, `skirmish_`, `report_`, `battle_`, `guide_` et `common_`. Les gabarits utilisent `%1$s`, `%1$d`, etc. Les messages de `:core`, les clés de persistance, les identifiants techniques et les tags E2E restent hors de ce fichier.
+
 ### MainActivity
 
-Activité unique en `sensorLandscape`, plein écran immersif. Elle pilote une navigation interne par écrans :
+Activité unique en `sensorLandscape`, plein écran immersif. Elle conserve le cycle de vie, la navigation entre écrans, la persistance, l'état d'instance et les scénarios E2E de debug ; la construction des écrans est déléguée à `ui/screens/`. Elle pilote une navigation interne par écrans :
 
 - menu principal (continuer la campagne sauvegardée avec sa faction, nouvelle campagne, escarmouche, tutoriel & légende, effacer la sauvegarde) ;
 - guide « TUTORIEL & LÉGENDE » : `showGuide()` empile bouton retour `‹ MENU` et `ScrollView` construit par `GuideContent.build()` (`ui/GuideUi.kt`) ;
@@ -132,7 +142,7 @@ La configuration d'escarmouche propose les trois factions ennemies (`Faction.val
 
 ### BattleScreen
 
-Écran de combat complet :
+Écran de combat complet et coordinateur moteur/carte. `BattleHud` construit la fiche et les commandes, `BattleOverlays` gère les surcouches et `ActionTile` rend les tuiles d'action :
 
 - colonne gauche : carte `TacticalMapView`, bouton « ? AIDE » (`btn_battle_guide`) en surimpression, puis barre d'action (`actionDock`) de six tuiles `ActionTile` : tir (`btn_attack`), capacité (`btn_ability`), alerte (`btn_overwatch`), à couvert (`btn_hunker`), camouflage (`btn_hide`), passer (`btn_pass`) ; une septième tuile contextuelle `btn_interact` (PIRATER / SABOTER) n'apparaît que lorsque l'opérateur sélectionné a un terminal non piraté ou un relais actif à portée d'interaction, et appelle `engine.interact(unitId)` ; panneau d'action de 286 dp à droite (fiche d'unité avec nom `battle_unit_name`, rappel contextuel `battle_hint`, objectif `battle_objective`, phase `battle_phase`, bandeau de message `battle_message`, panneau REPÈRES DE COMBAT, journal `battle_log`, FIN DE TOUR, QUITTER) ;
 - modes d'interaction : déplacement, ciblage, grenade/capacité de zone, réparation, marquage ; un appui sur n'importe quel opérateur vivant le sélectionne directement ; en mode déplacement, un appui sur la case du terminal ou du relais à portée déclenche la même interaction que la tuile `btn_interact` (via `handleCellTap` et `engine.interact`), avant toute tentative de déplacement ;
@@ -154,9 +164,11 @@ Point d'entrée de test : en build debug uniquement, un extra d'Intent `e2e_scen
 
 ### TacticalMapView
 
-Vue Canvas custom :
+Vue Canvas custom qui coordonne les renderers persistants de `ui/map/` :
 
-- dessine le fond spatial, les tuiles, les couverts et leur état de dégradation, les unités, les objectifs et la zone d'extraction ;
+- `TileRenderer` dessine le fond spatial, les tuiles et les couverts ; `ObjectiveRenderer`, `UnitRenderer`, `TargetRenderer` et `ShotRenderer` dessinent respectivement les objectifs/zone d'extraction, les unités, les surbrillances/badges et les tirs ;
+- les libellés de la carte sont résolus une fois dans `TacticalMapView` puis passés aux renderers via la vue : aucun `getString` n'est exécuté dans `onDraw()` ;
+- les contraintes d'allocation du dessin sont conservées : `LinearGradient` et `DashPathEffect` mis en cache, `RectF` réutilisés, tampons de texte et palettes/listes précalculés ;
 - calcule la géométrie à partir des dimensions de la vue et de la carte ;
 - gère les appuis tactiles et remonte `onCellTap(Pos)` ; les appuis sont ignorés pendant l'animation de tir ;
 - affiche la légende, les badges de chances de toucher (y compris pour une cible cachée ciblable à courte portée), la zone de grenade et le centre de capacité ;
@@ -195,6 +207,7 @@ Vue Canvas custom :
 - **SharedPreferences + JSON maison** : format lisible, versionnable, sans dépendance de sérialisation supplémentaire.
 - **Sauvegarde de bataille complète** : plutôt qu'un report, l'état intégral de `BattleState` et la position du RNG sont sérialisés en JSON par `:app` (`BattleSaveCodec`) ; `:core` reste pur (aucune dépendance Android/JSON) et expose seulement `rngState()` et le constructeur de restauration.
 - **Densité UI via le `Context`** : `UiKit.roundedBg` est une extension `Context.roundedBg(...)` qui lit `resources.displayMetrics.density` du contexte appelant ; aucun appel à `Resources.getSystem()` dans `app/src/main`. Les espacements utilisent `android.widget.Space` via `hSpace`/`vSpace` (aucune classe interne `Space`).
+- **Textes externalisés** : toutes les chaînes utilisateur de `:app` vivent dans `res/values/strings.xml` ; les libellés dynamiques utilisent des gabarits formatés. Les textes de `:core` restent dans `:core` et les tags E2E restent des constantes techniques.
 - **Tags de test** : les tests E2E s'appuient sur des tags stables plutôt que sur les textes, ce qui limite la fragilité.
 
 ## Sécurité de l'exécution
