@@ -1,26 +1,17 @@
 package com.spacetactics.app.ui
 
+import com.spacetactics.app.R
 import android.app.Activity
-import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.ScrollView
-import android.widget.TextView
+import com.spacetactics.app.ui.battle.*
 import com.spacetactics.core.ai.EnemyAi
 import com.spacetactics.core.battle.BattleEngine
 import com.spacetactics.core.battle.BattleState
-import com.spacetactics.core.battle.ShotEvent
 import com.spacetactics.core.model.AbilityType
 import com.spacetactics.core.model.ActionResult
 import com.spacetactics.core.model.GeneratedMission
@@ -30,97 +21,14 @@ import com.spacetactics.core.model.Phase
 import com.spacetactics.core.model.Pos
 import com.spacetactics.core.model.SquadBonuses
 import com.spacetactics.core.model.Team
-import com.spacetactics.core.model.TileType
 import com.spacetactics.core.model.Unit as GameUnit
 import com.spacetactics.core.model.UnitCatalog
-import com.spacetactics.core.model.UnitReport
 import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Grande cible tactile de la barre d'actions : un libellé court, une explication
  * permanente (effet, coût ou raison de l'indisponibilité) et un état actif accentué.
  */
-private class ActionTile(
-    context: Context,
-    tagName: String,
-    private val accent: Int,
-    onTap: () -> Unit
-) : LinearLayout(context) {
-    private val titleView: TextView
-    private val detailView: TextView
-
-    init {
-        orientation = VERTICAL
-        gravity = Gravity.CENTER
-        isClickable = true
-        isFocusable = true
-        minimumHeight = context.dp(62f)
-        setPadding(context.dp(4f), context.dp(5f), context.dp(4f), context.dp(5f))
-        tag = tagName
-        titleView = TextView(context).apply {
-            gravity = Gravity.CENTER
-            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-            letterSpacing = 0.03f
-            includeFontPadding = false
-            maxLines = 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.9f)
-        }
-        detailView = TextView(context).apply {
-            gravity = Gravity.CENTER
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            includeFontPadding = false
-            maxLines = 3
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.2f)
-            setLineSpacing(0f, 0.98f)
-        }
-        addView(titleView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(detailView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            topMargin = context.dp(2f)
-        })
-        setOnClickListener {
-            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            onTap()
-        }
-    }
-
-    fun bind(title: String, detail: String, enabled: Boolean, active: Boolean = false) {
-        isEnabled = enabled
-        titleView.text = title
-        detailView.text = detail
-        val fill = when {
-            active -> blend(accent, Palette.BG, 0.24f)
-            enabled -> Palette.PANEL_LIGHT
-            else -> Color.rgb(10, 17, 26)
-        }
-        val border = when {
-            active -> accent
-            enabled -> withAlpha(accent, 135)
-            else -> Color.rgb(27, 42, 56)
-        }
-        background = context.roundedBg(fill, 9f, border, if (active) 1.7f else 1f)
-        titleView.setTextColor(when {
-            active -> accent
-            enabled -> Palette.TEXT
-            else -> Palette.DIM
-        })
-        detailView.setTextColor(when {
-            active -> Palette.TEXT
-            enabled -> Palette.MUTED
-            else -> Color.rgb(151, 124, 99)
-        })
-    }
-
-    private fun blend(foreground: Int, background: Int, ratio: Float): Int {
-        val r = (Color.red(foreground) * ratio + Color.red(background) * (1f - ratio)).toInt()
-        val g = (Color.green(foreground) * ratio + Color.green(background) * (1f - ratio)).toInt()
-        val b = (Color.blue(foreground) * ratio + Color.blue(background) * (1f - ratio)).toInt()
-        return Color.rgb(r, g, b)
-    }
-}
-
 /**
  * Écran de bataille : carte Canvas à gauche, panneau de commandement à droite.
  * Toute la logique d'action est déléguée à BattleEngine ; l'écran ne fait que
@@ -167,29 +75,10 @@ class BattleScreen(
             ?: engine.state.units.firstOrNull { it.isPlayer && it.alive }?.id
     private var grenadeCenter: Pos? = null
 
-    // Vues du panneau
-    private lateinit var roundLabel: TextView
-    private lateinit var objectiveLabel: TextView
-    private lateinit var phaseBadge: TextView
-    private lateinit var unitName: TextView
-    private lateinit var unitClass: TextView
-    private lateinit var hpLabel: TextView
-    private lateinit var hpBar: ProgressBar
-    private lateinit var statsLabel: TextView
-    private lateinit var weaponLabel: TextView
-    private lateinit var abilityLabel: TextView
-    private lateinit var hintLabel: TextView
-    private lateinit var attackTile: ActionTile
-    private lateinit var abilityTile: ActionTile
-    private lateinit var interactTile: ActionTile
-    private lateinit var overwatchTile: ActionTile
-    private lateinit var hunkerTile: ActionTile
-    private lateinit var hideTile: ActionTile
-    private lateinit var passTile: ActionTile
-    private lateinit var endTurnButton: HudButton
-    private lateinit var messageBanner: TextView
-    private lateinit var logLabel: TextView
-    private var overlay: FrameLayout? = null
+    private lateinit var views: BattleViews
+    private val overlays = BattleOverlays(activity, root, { victory ->
+        if (victory) onVictory(engine) else onDefeat(engine)
+    }, onAbandon)
 
     init {
         root.setBackgroundColor(Palette.BG)
@@ -204,31 +93,31 @@ class BattleScreen(
             // ennemie interrompue ou en réaffichant directement le rapport d'un combat fini.
             when (engine.state.phase) {
                 Phase.VICTORY -> {
-                    showMessage("Bataille restaurée — victoire obtenue, rapport disponible.", true)
+                    showMessage(activity.getString(R.string.battle_bataille_restauree_victoire_obtenue_rapport_disponible), true)
                     refresh()
                     showOutcome(true)
                     return
                 }
                 Phase.DEFEAT -> {
-                    showMessage("Bataille restaurée — défaite, rapport disponible.", true)
+                    showMessage(activity.getString(R.string.battle_bataille_restauree_defaite_rapport_disponible), true)
                     refresh()
                     showOutcome(false)
                     return
                 }
                 Phase.ENEMY -> {
-                    showMessage("Bataille restaurée — tour ${engine.state.round}, phase ennemie en cours…", true)
+                    showMessage(activity.getString(R.string.battle_restored_enemy, engine.state.round), true)
                     refresh()
                     startEnemyLoop()
                     return
                 }
                 Phase.PLAYER -> {
-                    showMessage("Bataille restaurée — tour ${engine.state.round}, à vous d'agir.", true)
+                    showMessage(activity.getString(R.string.battle_restored_player, engine.state.round), true)
                     refresh()
                     return
                 }
             }
         }
-        showMessage("Tour 1 — à vous. Sélectionnez une unité et déplacez-vous de couvert en couvert.", true)
+        showMessage(activity.getString(R.string.battle_tour_1_a_vous_selectionnez_une_unite), true)
     }
 
     /** Identifiant de l'unité actuellement sélectionnée à l'écran, pour la sauvegarde. */
@@ -249,215 +138,31 @@ class BattleScreen(
     }
 
     fun requestQuit() {
-        val current = overlay
-        if (current != null) {
-            removeOverlay(current)
+        if (overlays.current != null) {
+            overlays.removeCurrent()
             return
         }
         showAbandonConfirm()
     }
 
     private fun buildLayout(title: String) {
-        root.tag = "battle_root"
-        val horizontal = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        }
-        root.addView(horizontal)
-
-        // Colonne carte + bandeau + barre d'actions permanente
-        val mapColumn = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        horizontal.addView(mapColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        val mapContainer = FrameLayout(activity)
-        mapColumn.addView(mapContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        mapContainer.addView(mapView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        messageBanner = activity.label("", 11.5f, Palette.TEXT, bold = false).apply {
-            tag = "battle_message"
-            gravity = Gravity.CENTER
-            maxLines = 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(activity.dp(12f), activity.dp(6f), activity.dp(12f), activity.dp(6f))
-            background = activity.roundedBg(Color.argb(226, 8, 13, 20), 9f, Palette.BORDER, 1f)
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-                setMargins(activity.dp(16f), 0, activity.dp(16f), activity.dp(12f))
-            }
-            visibility = View.GONE
-        }
-        mapContainer.addView(messageBanner)
-        val helpButton = HudButton(activity, "? AIDE", HudButton.Kind.GHOST) { showBattleGuide() }.apply {
-            tag = "btn_battle_guide"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            minimumHeight = activity.dp(32f)
-            setPadding(activity.dp(9f), activity.dp(5f), activity.dp(9f), activity.dp(5f))
-        }
-        mapContainer.addView(helpButton, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
-            setMargins(0, activity.dp(8f), activity.dp(8f), 0)
-        })
-
-        val actionDock = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = activity.roundedBg(Palette.PANEL, 0f, Palette.BORDER, 1f)
-            setPadding(activity.dp(6f), activity.dp(6f), activity.dp(6f), activity.dp(7f))
-        }
-        mapColumn.addView(actionDock, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        attackTile = ActionTile(activity, "btn_attack", Palette.CYAN) { toggleTargetMode() }
-        abilityTile = ActionTile(activity, "btn_ability", Palette.AMBER) { activateAbility() }
-        interactTile = ActionTile(activity, "btn_interact", Palette.AMBER) { doAction { engine.interact(it) } }
-        overwatchTile = ActionTile(activity, "btn_overwatch", Palette.CYAN) { doAction { engine.overwatch(it) } }
-        hunkerTile = ActionTile(activity, "btn_hunker", Palette.AMBER) { doAction { engine.hunker(it) } }
-        hideTile = ActionTile(activity, "btn_hide", Palette.VIOLET) { doAction { engine.hide(it) } }
-        passTile = ActionTile(activity, "btn_pass", Palette.MUTED) { doAction { engine.endUnitTurn(it) } }
-        interactTile.visibility = View.GONE
-        val tiles = listOf(attackTile, abilityTile, interactTile, overwatchTile, hunkerTile, hideTile, passTile)
-        for ((index, tile) in tiles.withIndex()) {
-            actionDock.addView(tile, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (index > 0) marginStart = activity.dp(3f)
-            })
-        }
-
-        // Panneau latéral
-        val side = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            background = activity.roundedBg(Palette.PANEL, 0f, Palette.BORDER, 1f)
-            setPadding(activity.dp(10f), activity.dp(9f), activity.dp(10f), activity.dp(8f))
-        }
-        horizontal.addView(side, LinearLayout.LayoutParams(activity.dp(286f), ViewGroup.LayoutParams.MATCH_PARENT))
-
-        // En-tête
-        val headerRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        side.addView(headerRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val titleLabel = activity.heading(title, 14.5f).apply {
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        headerRow.addView(titleLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val quitButton = HudButton(activity, "QUITTER", HudButton.Kind.GHOST) { showAbandonConfirm() }.apply {
-            tag = "btn_battle_quit"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            minimumHeight = activity.dp(30f)
-            setPadding(activity.dp(8f), activity.dp(4f), activity.dp(8f), activity.dp(4f))
-        }
-        headerRow.addView(quitButton)
-
-        val statusRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, activity.dp(4f), 0, activity.dp(4f))
-        }
-        side.addView(statusRow)
-        roundLabel = activity.label("", 11f, Palette.MUTED, bold = true, mono = true)
-        statusRow.addView(roundLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        phaseBadge = activity.label("À VOUS", 10f, Palette.CYAN, bold = true, condensed = true, letterSpacing = 0.06f).apply {
-            tag = "battle_phase"
-            gravity = Gravity.CENTER
-            background = activity.roundedBg(Color.rgb(14, 44, 54), 7f, Palette.CYAN_DARK, 1f)
-            setPadding(activity.dp(8f), activity.dp(3f), activity.dp(8f), activity.dp(3f))
-        }
-        statusRow.addView(phaseBadge)
-        objectiveLabel = activity.label("", 11f, Palette.TEXT).apply {
-            tag = "battle_objective"
-            maxLines = 2
-            setPadding(0, 0, 0, activity.dp(5f))
-        }
-        side.addView(objectiveLabel)
-
-        // Zone centrale défilable : fiche unité + actions
-        val scroll = ScrollView(activity).apply {
-            isFillViewport = true
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            isVerticalScrollBarEnabled = false
-        }
-        side.addView(scroll)
-        val content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        val unitCard = activity.panel(10f, Palette.PANEL_LIGHT, Palette.BORDER).apply {
-            setPadding(activity.dp(9f), activity.dp(7f), activity.dp(9f), activity.dp(7f))
-        }
-        content.addView(unitCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val nameRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        unitCard.addView(nameRow)
-        unitName = activity.label("—", 14f, Palette.TEXT, bold = true, condensed = true).apply {
-            tag = "battle_unit_name"
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        nameRow.addView(unitName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        unitClass = activity.label("", 10f, Palette.CYAN, bold = true)
-        nameRow.addView(unitClass)
-
-        val hpRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        unitCard.addView(hpRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dp(3f) })
-        hpBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            minimumHeight = activity.dp(6f)
-            layoutParams = LinearLayout.LayoutParams(0, activity.dp(6f), 1f)
-            progressTintList = ColorStateList.valueOf(Palette.GREEN)
-            progressBackgroundTintList = ColorStateList.valueOf(Color.rgb(28, 44, 60))
-        }
-        hpRow.addView(hpBar)
-        hpLabel = activity.label("", 10.5f, Palette.TEXT, bold = true, mono = true).apply {
-            setPadding(activity.dp(7f), 0, 0, 0)
-        }
-        hpRow.addView(hpLabel)
-
-        statsLabel = activity.label("", 10.5f, Palette.MUTED, mono = true).apply {
-            setPadding(0, activity.dp(4f), 0, 0)
-            maxLines = 2
-        }
-        unitCard.addView(statsLabel)
-        weaponLabel = activity.label("", 10.5f, Palette.TEXT).apply {
-            setPadding(0, activity.dp(3f), 0, 0)
-            maxLines = 2
-        }
-        unitCard.addView(weaponLabel)
-        abilityLabel = activity.label("", 10.5f, Palette.AMBER).apply {
-            setPadding(0, activity.dp(2f), 0, 0)
-            maxLines = 2
-        }
-        unitCard.addView(abilityLabel)
-
-        hintLabel = activity.label("", 10.5f, Palette.MUTED).apply {
-            tag = "battle_hint"
-            setPadding(activity.dp(2f), activity.dp(5f), activity.dp(2f), activity.dp(4f))
-            maxLines = 4
-            minHeight = activity.dp(30f)
-        }
-        content.addView(hintLabel)
-
-        val tips = activity.panel(10f, Palette.PANEL_LIGHT, Palette.BORDER).apply {
-            setPadding(activity.dp(10f), activity.dp(7f), activity.dp(10f), activity.dp(7f))
-        }
-        tips.addView(activity.label("REPÈRES DE COMBAT", 9.5f, Palette.CYAN, bold = true, letterSpacing = 0.08f))
-        tips.addView(activity.label(
-            "2 PA par tour · 1 PA par case. Tirer, capacité, alerte, couvert, camouflage ou passer terminent l'unité. " +
-                "Un seul tir par tour. Chaque bouton sous la carte indique son effet ou la raison de son blocage.",
-            10f, Palette.MUTED
-        ).apply {
-            setLineSpacing(activity.dp(1f).toFloat(), 1.03f)
-            maxLines = 4
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        })
-        content.addView(tips, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = activity.dp(4f)
-        })
-
-        // Bas du panneau : dernier log + fin de tour
-        logLabel = activity.label("", 9.5f, Palette.DIM, mono = true).apply {
-            tag = "battle_log"
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(activity.dp(2f), activity.dp(2f), activity.dp(2f), activity.dp(3f))
-        }
-        side.addView(logLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        endTurnButton = HudButton(activity, "FIN DE TOUR  ▶", HudButton.Kind.PRIMARY) { finishPlayerTurn() }.apply {
-            tag = "btn_end_turn"
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            minimumHeight = activity.dp(42f)
-            textSize = 14f
-        }
-        side.addView(endTurnButton)
+        views = BattleHud(activity).build(
+            root = root,
+            title = title,
+            mapView = mapView,
+            callbacks = BattleHudCallbacks(
+                showGuide = { showBattleGuide() },
+                toggleTarget = { toggleTargetMode() },
+                activateAbility = { activateAbility() },
+                interact = { doAction { engine.interact(it) } },
+                overwatch = { doAction { engine.overwatch(it) } },
+                hunker = { doAction { engine.hunker(it) } },
+                hide = { doAction { engine.hide(it) } },
+                pass = { doAction { engine.endUnitTurn(it) } },
+                endTurn = { finishPlayerTurn() },
+                quit = { showAbandonConfirm() },
+            ),
+        )
     }
 
     // ---------------------------------------------------------------------
@@ -476,43 +181,43 @@ class BattleScreen(
         val livingPlayers = state.units.count { it.isPlayer && it.alive }
         val livingEnemies = state.units.count { it.isEnemy && it.alive }
         val objectiveText = when (state.objectiveType) {
-            ObjectiveType.ELIMINATE -> "Éliminer les hostiles · $livingEnemies restant${if (livingEnemies > 1) "s" else ""}"
+            ObjectiveType.ELIMINATE -> activity.getString(R.string.battle_objective_eliminate, livingEnemies, if (livingEnemies > 1) activity.getString(R.string.common_plural_s) else "")
             ObjectiveType.SABOTAGE -> {
                 val relays = state.objectives.filter { it.isRelay }
-                "Détruire les relais · ${relays.count { it.destroyed }}/${relays.size}"
+                activity.getString(R.string.battle_objective_sabotage, relays.count { it.destroyed }, relays.size)
             }
             ObjectiveType.EXTRACTION -> {
                 val terminal = state.objectives.firstOrNull { it.kind == ObjectiveKind.TERMINAL }
                 if (terminal?.hacked == true) {
                     val inZone = state.units.count { it.isPlayer && it.alive && it.pos in state.extractionZone }
-                    "Terminal piraté · Extraire l'escouade · $inZone/$livingPlayers en zone"
-                } else "Pirater le terminal puis extraire l'escouade"
+                    activity.getString(R.string.battle_objective_extraction_done, inZone, livingPlayers)
+                } else activity.getString(R.string.battle_pirater_le_terminal_puis_extraire_l_escouade)
             }
-            ObjectiveType.SURVIVE -> "Tenir jusqu'au tour ${state.surviveRounds} · tour ${state.round}"
+            ObjectiveType.SURVIVE -> activity.getString(R.string.battle_objective_survive, state.surviveRounds, state.round)
         }
-        roundLabel.text = "TOUR ${state.round}  ·  ${state.units.count { it.isPlayer }} OP."
-        objectiveLabel.text = objectiveText
+        views.roundLabel.text = activity.getString(R.string.battle_round_status, state.round, state.units.count { it.isPlayer })
+        views.objectiveLabel.text = objectiveText
 
         when (state.phase) {
             Phase.PLAYER -> {
-                phaseBadge.text = "À VOUS"
-                phaseBadge.setTextColor(Palette.CYAN)
-                phaseBadge.background = activity.roundedBg(Color.rgb(14, 44, 54), 7f, Palette.CYAN_DARK, 1f)
+                views.phaseBadge.text = activity.getString(R.string.battle_a_vous)
+                views.phaseBadge.setTextColor(Palette.CYAN)
+                views.phaseBadge.background = activity.roundedBg(Color.rgb(14, 44, 54), 7f, Palette.CYAN_DARK, 1f)
             }
             Phase.ENEMY -> {
-                phaseBadge.text = "ENNEMI"
-                phaseBadge.setTextColor(Palette.RED)
-                phaseBadge.background = activity.roundedBg(Color.rgb(60, 22, 27), 7f, Palette.RED, 1f)
+                views.phaseBadge.text = activity.getString(R.string.battle_ennemi)
+                views.phaseBadge.setTextColor(Palette.RED)
+                views.phaseBadge.background = activity.roundedBg(Color.rgb(60, 22, 27), 7f, Palette.RED, 1f)
             }
             Phase.VICTORY -> {
-                phaseBadge.text = "VICTOIRE"
-                phaseBadge.setTextColor(Palette.GREEN)
-                phaseBadge.background = activity.roundedBg(Color.rgb(18, 52, 36), 7f, Palette.GREEN, 1f)
+                views.phaseBadge.text = activity.getString(R.string.battle_victoire)
+                views.phaseBadge.setTextColor(Palette.GREEN)
+                views.phaseBadge.background = activity.roundedBg(Color.rgb(18, 52, 36), 7f, Palette.GREEN, 1f)
             }
             Phase.DEFEAT -> {
-                phaseBadge.text = "DÉFAITE"
-                phaseBadge.setTextColor(Palette.RED)
-                phaseBadge.background = activity.roundedBg(Color.rgb(60, 22, 27), 7f, Palette.RED, 1f)
+                views.phaseBadge.text = activity.getString(R.string.battle_defaite)
+                views.phaseBadge.setTextColor(Palette.RED)
+                views.phaseBadge.background = activity.roundedBg(Color.rgb(60, 22, 27), 7f, Palette.RED, 1f)
             }
         }
 
@@ -524,34 +229,34 @@ class BattleScreen(
         }
         val shown = currentUnit()
         if (shown == null) {
-            unitName.text = "Aucune unité"
-            unitClass.text = ""
-            hpLabel.text = ""
-            hpBar.progress = 0
-            statsLabel.text = ""
-            weaponLabel.text = ""
-            abilityLabel.text = ""
+            views.unitName.text = activity.getString(R.string.battle_aucune_unite)
+            views.unitClass.text = ""
+            views.hpLabel.text = ""
+            views.hpBar.progress = 0
+            views.statsLabel.text = ""
+            views.weaponLabel.text = ""
+            views.abilityLabel.text = ""
         } else {
-            unitName.text = shown.name
-            unitClass.text = if (shown.isEnemy) "HOSTILE" else shown.cls?.label?.uppercase() ?: ""
-            unitClass.setTextColor(if (shown.isEnemy) Palette.RED else Palette.CYAN)
-            hpLabel.text = "PV ${shown.hp}/${shown.maxHp}"
-            hpBar.progress = (100 * shown.hp / max(1, shown.maxHp)).coerceIn(0, 100)
+            views.unitName.text = shown.name
+            views.unitClass.text = if (shown.isEnemy) activity.getString(R.string.battle_hostile_2) else shown.cls?.label?.uppercase() ?: ""
+            views.unitClass.setTextColor(if (shown.isEnemy) Palette.RED else Palette.CYAN)
+            views.hpLabel.text = activity.getString(R.string.battle_hp, shown.hp, shown.maxHp)
+            views.hpBar.progress = (100 * shown.hp / max(1, shown.maxHp)).coerceIn(0, 100)
             val hpColor = when {
                 shown.hp * 100 / max(1, shown.maxHp) <= 34 -> Palette.RED
                 shown.hp * 100 / max(1, shown.maxHp) <= 64 -> Palette.AMBER
                 else -> Palette.GREEN
             }
-            hpBar.progressTintList = ColorStateList.valueOf(hpColor)
-            statsLabel.text = "ARM ${shown.armor}   VISÉE ${shown.aim}   MVT ${shown.mobility}   Niv.${shown.level}"
-            weaponLabel.text = "${shown.weapon.name}\n${shown.weapon.minDamage}-${shown.weapon.maxDamage} DGT · PORTÉE ${shown.weapon.range} · CRIT ${shown.weapon.critChance}%"
+            views.hpBar.progressTintList = ColorStateList.valueOf(hpColor)
+            views.statsLabel.text = activity.getString(R.string.battle_unit_stats, shown.armor, shown.aim, shown.mobility, shown.level)
+            views.weaponLabel.text = activity.getString(R.string.battle_weapon_stats, shown.weapon.name, shown.weapon.minDamage, shown.weapon.maxDamage, shown.weapon.range, shown.weapon.critChance)
             if (shown.isPlayer) {
-                abilityLabel.setTextColor(Palette.AMBER)
-                abilityLabel.text = shown.ability?.let { "${it.label} (${shown.abilityCharges}/${shown.abilityMaxCharges}) — ${it.hint}" } ?: "Aucune capacité"
+                views.abilityLabel.setTextColor(Palette.AMBER)
+                views.abilityLabel.text = shown.ability?.let { activity.getString(R.string.battle_ability_summary, it.label, shown.abilityCharges, shown.abilityMaxCharges, it.hint) } ?: activity.getString(R.string.battle_aucune_capacite)
             } else {
-                abilityLabel.setTextColor(Palette.MUTED)
+                views.abilityLabel.setTextColor(Palette.MUTED)
                 val arch = shown.archetype
-                abilityLabel.text = if (arch != null) UnitCatalog.archetypeLabel(arch) else "Hostile"
+                views.abilityLabel.text = if (arch != null) UnitCatalog.archetypeLabel(arch) else activity.getString(R.string.battle_hostile)
             }
         }
 
@@ -561,25 +266,25 @@ class BattleScreen(
         val interactTarget = selected?.let { engine.interactionTarget(it.id) }
         val inspectedEnemy = selected == null && currentUnit()?.isEnemy == true
         val blockReason: String? = when {
-            shotAnimating -> "Tir en cours…"
-            state.phase == Phase.ENEMY || enemyLoopRunning -> "Tour ennemi"
-            state.phase == Phase.VICTORY || state.phase == Phase.DEFEAT || outcomeShown -> "Bataille terminée"
-            inspectedEnemy -> "Unité ennemie"
-            selected == null -> "Aucun opérateur"
-            !selected.canAct -> if (selected.ap <= 0) "Plus de PA" else "Action terminée"
+            shotAnimating -> activity.getString(R.string.battle_tir_en_cours)
+            state.phase == Phase.ENEMY || enemyLoopRunning -> activity.getString(R.string.battle_tour_ennemi)
+            state.phase == Phase.VICTORY || state.phase == Phase.DEFEAT || outcomeShown -> activity.getString(R.string.battle_bataille_terminee)
+            inspectedEnemy -> activity.getString(R.string.battle_unite_ennemie)
+            selected == null -> activity.getString(R.string.battle_aucun_operateur)
+            !selected.canAct -> if (selected.ap <= 0) activity.getString(R.string.battle_plus_de_pa) else activity.getString(R.string.battle_action_terminee)
             else -> null
         }
 
         val targeting = mode == Mode.TARGET
-        attackTile.bind(
-            if (targeting) "ANNULER" else "TIRER",
+        views.attackTile.bind(
+            if (targeting) activity.getString(R.string.common_cancel) else activity.getString(R.string.battle_tirer),
             when {
-                targeting -> "Choisissez une cible\ncerclée pour tirer"
-                shotAnimating -> "Tir en cours…"
-                selected == null -> blockReason ?: "Aucun opérateur"
-                selected.shootUsed -> "Déjà tiré\nce tour"
+                targeting -> activity.getString(R.string.battle_choisissez_une_cible_cerclee_pour_tirer)
+                shotAnimating -> activity.getString(R.string.battle_tir_en_cours)
+                selected == null -> blockReason ?: activity.getString(R.string.battle_aucun_operateur)
+                selected.shootUsed -> activity.getString(R.string.battle_deja_tire_ce_tour)
                 blockReason != null -> blockReason
-                else -> "${selected.weapon.minDamage}-${selected.weapon.maxDamage} DGT · portée ${selected.weapon.range}\n1 tir par tour"
+                else -> activity.getString(R.string.battle_tile_attack_detail, selected.weapon.minDamage, selected.weapon.maxDamage, selected.weapon.range)
             },
             enabled = canAct && !selected.shootUsed,
             active = targeting && playerPhase
@@ -596,38 +301,38 @@ class BattleScreen(
         val abilityDetail: String
         when {
             ability != null && abilityModeActive -> {
-                abilityTitle = "ANNULER"
-                abilityDetail = "Annulez le ciblage\nde ${ability.label.lowercase()}"
+                abilityTitle = activity.getString(R.string.common_cancel)
+                abilityDetail = activity.getString(R.string.battle_tile_ability_cancel_detail, ability.label.lowercase())
             }
             ability == null -> {
-                abilityTitle = "CAPACITÉ"
+                abilityTitle = activity.getString(R.string.battle_capacite)
                 abilityDetail = when {
-                    shotAnimating -> "Tir en cours…"
-                    selected == null -> blockReason ?: "Aucun opérateur"
+                    shotAnimating -> activity.getString(R.string.battle_tir_en_cours)
+                    selected == null -> blockReason ?: activity.getString(R.string.battle_aucun_operateur)
                     blockReason != null -> blockReason
-                    else -> "Aucune capacité"
+                    else -> activity.getString(R.string.battle_aucune_capacite)
                 }
             }
             shotAnimating -> {
                 abilityTitle = ability.label.uppercase()
-                abilityDetail = "Tir en cours…"
+                abilityDetail = activity.getString(R.string.battle_tir_en_cours)
             }
             selected.abilityCharges <= 0 -> {
-                val chargeWord = if (selected.abilityMaxCharges > 1) "charges" else "charge"
+                val chargeWord = if (selected.abilityMaxCharges > 1) activity.getString(R.string.common_charges) else activity.getString(R.string.common_charge)
                 abilityTitle = ability.label.uppercase()
-                abilityDetail = "Plus de charge\n0/${selected.abilityMaxCharges} $chargeWord"
+                abilityDetail = activity.getString(R.string.battle_tile_no_charge, selected.abilityMaxCharges, chargeWord)
             }
             blockReason != null -> {
                 abilityTitle = ability.label.uppercase()
                 abilityDetail = blockReason
             }
             else -> {
-                val chargeWord = if (selected.abilityMaxCharges > 1) "charges" else "charge"
+                val chargeWord = if (selected.abilityMaxCharges > 1) activity.getString(R.string.common_charges) else activity.getString(R.string.common_charge)
                 abilityTitle = ability.label.uppercase()
-                abilityDetail = "1 PA · ${selected.abilityCharges}/${selected.abilityMaxCharges} $chargeWord\n${abilityTileDetail(ability)}"
+                abilityDetail = activity.getString(R.string.battle_tile_ability_cost, selected.abilityCharges, selected.abilityMaxCharges, chargeWord, abilityTileDetail(ability))
             }
         }
-        abilityTile.bind(
+        views.abilityTile.bind(
             abilityTitle,
             abilityDetail,
             enabled = canAct && ability != null && selected.abilityCharges > 0,
@@ -636,48 +341,48 @@ class BattleScreen(
 
         // Tuile contextuelle : visible uniquement quand l'opérateur sélectionné est à portée
         // d'un terminal non piraté ou d'un relais actif (règle fournie par le moteur).
-        interactTile.visibility = if (interactTarget == null) View.GONE else View.VISIBLE
-        interactTile.bind(
+        views.interactTile.visibility = if (interactTarget == null) View.GONE else View.VISIBLE
+        views.interactTile.bind(
             when {
-                interactTarget?.isTerminal == true -> "PIRATER"
-                interactTarget?.isRelay == true -> "SABOTER"
-                else -> "INTERAGIR"
+                interactTarget?.isTerminal == true -> activity.getString(R.string.battle_map_interact_hack)
+                interactTarget?.isRelay == true -> activity.getString(R.string.battle_map_interact_sabotage)
+                else -> activity.getString(R.string.battle_interagir)
             },
             when {
-                interactTarget == null -> "Aucune cible\nà portée"
-                shotAnimating -> "Tir en cours…"
+                interactTarget == null -> activity.getString(R.string.battle_aucune_cible_a_portee)
+                shotAnimating -> activity.getString(R.string.battle_tir_en_cours)
                 blockReason != null -> blockReason
-                interactTarget.isTerminal -> "Terminal à portée\nTermine l'unité"
-                else -> "Relais à portée · -${engine.relayInteractDamage()} PV\nTermine l'unité"
+                interactTarget.isTerminal -> activity.getString(R.string.battle_terminal_a_portee_termine_l_unite)
+                else -> activity.getString(R.string.battle_tile_relay_prompt, engine.relayInteractDamage())
             },
             enabled = canAct && interactTarget != null,
             active = canAct && interactTarget != null
         )
 
         val overwatchActive = selected?.overwatch == true
-        overwatchTile.bind(
-            "ALERTE",
+        views.overwatchTile.bind(
+            activity.getString(R.string.battle_alerte),
             when {
-                shotAnimating -> "Tir en cours…"
-                selected == null -> blockReason ?: "Aucun opérateur"
-                overwatchActive -> "Alerte active\nTir auto à vue"
-                selected.shootUsed -> "Déjà tiré\nce tour"
+                shotAnimating -> activity.getString(R.string.battle_tir_en_cours)
+                selected == null -> blockReason ?: activity.getString(R.string.battle_aucun_operateur)
+                overwatchActive -> activity.getString(R.string.battle_alerte_active_tir_auto_a_vue)
+                selected.shootUsed -> activity.getString(R.string.battle_deja_tire_ce_tour)
                 blockReason != null -> blockReason
-                else -> "1 tir auto sur hostile à vue\nTermine l'unité"
+                else -> activity.getString(R.string.battle_1_tir_auto_sur_hostile_a_vue)
             },
             enabled = canAct && !selected.shootUsed,
             active = overwatchActive
         )
 
         val hunkerActive = selected?.hunkered == true
-        hunkerTile.bind(
-            "À COUVERT",
+        views.hunkerTile.bind(
+            activity.getString(R.string.battle_a_couvert),
             when {
-                shotAnimating -> "Tir en cours…"
-                selected == null -> blockReason ?: "Aucun opérateur"
-                hunkerActive -> "Accroupi : +${engine.hunkerPenalty()} défense\nJusqu'au prochain tour"
+                shotAnimating -> activity.getString(R.string.battle_tir_en_cours)
+                selected == null -> blockReason ?: activity.getString(R.string.battle_aucun_operateur)
+                hunkerActive -> activity.getString(R.string.battle_tile_hunker_active, engine.hunkerPenalty())
                 blockReason != null -> blockReason
-                else -> "+${engine.hunkerPenalty()} défense\nTermine l'unité"
+                else -> activity.getString(R.string.battle_tile_hunker_detail, engine.hunkerPenalty())
             },
             enabled = canAct,
             active = hunkerActive
@@ -687,37 +392,37 @@ class BattleScreen(
         val spotted = selected != null && engine.isSpotted(selected.id)
         val canHideNow = selected != null && engine.canHide(selected.id)
         val hiddenRange = engine.hiddenShootRange()
-        hideTile.bind(
-            "CAMOUFLAGE",
+        views.hideTile.bind(
+            activity.getString(R.string.battle_camouflage),
             when {
-                shotAnimating -> "Tir en cours…"
-                selected == null -> blockReason ?: "Aucun opérateur"
-                hiddenActive -> "Camouflage actif\nIntrouvable hors $hiddenRange cases"
-                spotted -> "En vue adverse\nImpossible de se cacher"
+                shotAnimating -> activity.getString(R.string.battle_tir_en_cours)
+                selected == null -> blockReason ?: activity.getString(R.string.battle_aucun_operateur)
+                hiddenActive -> activity.getString(R.string.battle_tile_hidden_active, hiddenRange)
+                spotted -> activity.getString(R.string.battle_en_vue_adverse_impossible_de_se_cacher)
                 blockReason != null -> blockReason
-                else -> "Introuvable hors $hiddenRange cases\nTermine l'unité"
+                else -> activity.getString(R.string.battle_tile_hidden_detail, hiddenRange)
             },
             enabled = canAct && canHideNow,
             active = hiddenActive
         )
 
-        passTile.bind(
-            "PASSER",
+        views.passTile.bind(
+            activity.getString(R.string.battle_passer),
             when {
-                shotAnimating -> "Tir en cours…"
-                selected == null -> blockReason ?: "Aucun opérateur"
+                shotAnimating -> activity.getString(R.string.battle_tir_en_cours)
+                selected == null -> blockReason ?: activity.getString(R.string.battle_aucun_operateur)
                 blockReason != null -> blockReason
-                else -> "Termine l'action\nde l'unité"
+                else -> activity.getString(R.string.battle_termine_l_action_de_l_unite)
             },
             enabled = canAct,
             active = false
         )
 
-        endTurnButton.isEnabled = playerPhase
-        endTurnButton.alpha = if (endTurnButton.isEnabled) 1f else 0.4f
-        hintLabel.text = hintForMode(selected, playerPhase)
+        views.endTurnButton.isEnabled = playerPhase
+        views.endTurnButton.alpha = if (views.endTurnButton.isEnabled) 1f else 0.4f
+        views.hintLabel.text = hintForMode(selected, playerPhase)
 
-        logLabel.text = state.log.lastOrNull() ?: ""
+        views.logLabel.text = state.log.lastOrNull() ?: ""
 
         // Paramètres de surbrillance de la carte
         if (playerPhase) {
@@ -734,47 +439,47 @@ class BattleScreen(
     }
 
     private fun hintForMode(selected: GameUnit?, playerPhase: Boolean): String {
-        if (shotAnimating) return "Tir en cours…"
+        if (shotAnimating) return activity.getString(R.string.battle_tir_en_cours)
         if (!playerPhase) {
-            return if (engine.state.phase == Phase.ENEMY) "Phase ennemie : les hostiles agissent…" else "Fin de la bataille."
+            return if (engine.state.phase == Phase.ENEMY) activity.getString(R.string.battle_phase_ennemie_les_hostiles_agissent) else activity.getString(R.string.battle_fin_de_la_bataille)
         }
         if (selected == null) {
             return if (currentUnit()?.isEnemy == true) {
-                "Unité ennemie inspectée — touchez un opérateur pour reprendre le commandement."
+                activity.getString(R.string.battle_unite_ennemie_inspectee_touchez_un_operateur_pour)
             } else {
-                "Sélectionnez un opérateur pour agir."
+                activity.getString(R.string.battle_selectionnez_un_operateur_pour_agir)
             }
         }
         val interactPrompt = if (selected.canAct) {
             engine.interactionTarget(selected.id)?.let { target ->
-                if (target.isTerminal) "Terminal à portée : pirater (tuile PIRATER ou appui sur le terminal)."
-                else "Relais à portée : saboter (tuile SABOTER ou appui sur le relais)."
+                if (target.isTerminal) activity.getString(R.string.battle_terminal_a_portee_pirater_tuile_pirater_ou)
+                else activity.getString(R.string.battle_relais_a_portee_saboter_tuile_saboter_ou)
             }
         } else null
         if (interactPrompt != null && mode == Mode.MOVE) {
             return if (selected.ap > 0) {
-                "$interactPrompt Déplacement : 1 PA par case (cases cyan)."
+                activity.getString(R.string.battle_hint_interact_suffix, interactPrompt)
             } else {
                 interactPrompt
             }
         }
         return when (mode) {
             Mode.MOVE -> if (selected.ap > 0) {
-                "Déplacement : 1 PA par case (cases cyan). 2 PA par tour. Touchez un opérateur pour changer d'unité, un hostile pour l'inspecter."
+                activity.getString(R.string.battle_deplacement_1_pa_par_case_cases_cyan)
             } else {
-                "Plus de PA pour cette unité : choisissez un autre opérateur ou terminez le tour."
+                activity.getString(R.string.battle_plus_de_pa_pour_cette_unite_choisissez)
             }
-            Mode.TARGET -> "Choisissez une cible cerclée : le pourcentage inclut couvert, distance et bonus. Un tir raté peut user le couvert."
+            Mode.TARGET -> activity.getString(R.string.battle_choisissez_une_cible_cerclee_le_pourcentage_inclut)
             Mode.GRENADE -> if (grenadeCenter == null) {
                 val radius = engine.grenadeRadius(Team.PLAYER)
                 val damage = engine.grenadeDamage(Team.PLAYER)
-                val zone = if (radius <= 1) "zone d'1 case" else "zone de $radius cases"
-                "Grenade : $zone, $damage DGT, portée ${engine.grenadeRange()} cases, alliés compris sauf le lanceur, détruit le décor. Touchez une case à portée pour viser."
+                val zone = if (radius <= 1) activity.getString(R.string.battle_zone_one) else activity.getString(R.string.battle_zone_many, radius)
+                activity.getString(R.string.battle_hint_grenade, zone, damage, engine.grenadeRange())
             } else {
-                "Grenade : touchez à nouveau la zone ambre pour confirmer."
+                activity.getString(R.string.battle_grenade_touchez_a_nouveau_la_zone_ambre)
             }
-            Mode.REPAIR -> "Nano-réparation : choisissez un allié blessé surligné en vert (portée ${engine.repairRange()} cases, +${engine.repairAmount()} PV). Un allié au maximum de ses PV est refusé."
-            Mode.MARK -> "Marquage : choisissez un hostile surligné en violet (portée ${engine.markRange()}, ligne de vue). +${engine.markBonusFor(Team.PLAYER)} visée pendant ${engine.markRounds()} tours."
+            Mode.REPAIR -> activity.getString(R.string.battle_hint_repair, engine.repairRange(), engine.repairAmount())
+            Mode.MARK -> activity.getString(R.string.battle_hint_mark, engine.markRange(), engine.markBonusFor(Team.PLAYER), engine.markRounds())
         }
     }
 
@@ -782,12 +487,12 @@ class BattleScreen(
         AbilityType.FRAG_GRENADE -> {
             val radius = engine.grenadeRadius(Team.PLAYER)
             val damage = engine.grenadeDamage(Team.PLAYER)
-            val zone = if (radius <= 1) "Zone 1 case" else "Rayon $radius cases"
-            "$zone · $damage DGT\nDétruit le décor"
+            val zone = if (radius <= 1) activity.getString(R.string.battle_zone_title_one) else activity.getString(R.string.battle_zone_title_many, radius)
+            activity.getString(R.string.battle_ability_grenade_detail, zone, damage)
         }
-        AbilityType.STEADY_AIM -> "+${engine.steadyAimBonus()} visée au prochain tir\nTermine l'unité"
-        AbilityType.NANO_REPAIR -> "Allié blessé à ${engine.repairRange()} cases\n+${engine.repairAmount()} PV · termine l'unité"
-        AbilityType.MARK_TARGET -> "+${engine.markBonusFor(Team.PLAYER)} visée contre la cible\nPendant ${engine.markRounds()} tours"
+        AbilityType.STEADY_AIM -> activity.getString(R.string.battle_ability_steady_detail, engine.steadyAimBonus())
+        AbilityType.NANO_REPAIR -> activity.getString(R.string.battle_ability_repair_detail, engine.repairRange(), engine.repairAmount())
+        AbilityType.MARK_TARGET -> activity.getString(R.string.battle_ability_mark_detail, engine.markBonusFor(Team.PLAYER), engine.markRounds())
     }
 
     private fun applyModeVisuals(selected: GameUnit?) {
@@ -894,7 +599,7 @@ class BattleScreen(
                         grenadeCenter = null
                         refresh()
                     } else {
-                        showMessage("Signature camouflée. Rapprochez-vous à ${engine.hiddenShootRange()} cases ou utilisez Marquage pour la révéler.", false)
+                        showMessage(activity.getString(R.string.battle_hidden_signature, engine.hiddenShootRange()), false)
                     }
                     return
                 }
@@ -926,13 +631,13 @@ class BattleScreen(
                     afterActionResult(result)
                     return
                 }
-                showMessage("Cible invalide : vérifiez la portée, la ligne de vue et le camouflage.", false)
+                showMessage(activity.getString(R.string.battle_cible_invalide_verifiez_la_portee_la_ligne), false)
             }
             Mode.GRENADE -> {
                 if (selected == null) { mode = Mode.MOVE; refresh(); return }
                 val range = engine.grenadeRange()
                 if (pos.chebyshevTo(selected.pos) > range) {
-                    showMessage("Hors de portée de lancement ($range cases).", false)
+                    showMessage(activity.getString(R.string.battle_grenade_range, range), false)
                     return
                 }
                 if (grenadeCenter != pos) {
@@ -950,7 +655,7 @@ class BattleScreen(
                 if (mode == Mode.REPAIR) {
                     val fullAlly = engine.fullHpRepairTarget(selected.id, pos)
                     if (fullAlly != null) {
-                        showMessage("${fullAlly.name} est déjà au maximum de ses PV.", false)
+                        showMessage(activity.getString(R.string.battle_ally_full_hp, fullAlly.name), false)
                         return
                     }
                 }
@@ -959,7 +664,7 @@ class BattleScreen(
                     mode = Mode.MOVE
                     afterActionResult(result)
                 } else {
-                    showMessage("Cible invalide pour cette capacité.", false)
+                    showMessage(activity.getString(R.string.battle_cible_invalide_pour_cette_capacite), false)
                 }
             }
         }
@@ -1040,7 +745,7 @@ class BattleScreen(
         val result = engine.endPlayerTurn()
         notifyStateChanged()
         if (engine.state.phase == Phase.ENEMY) {
-            showMessage("Fin du tour ${engine.state.round}. L'ennemi passe à l'action…", true)
+            showMessage(activity.getString(R.string.battle_end_turn_log, engine.state.round), true)
             refresh()
             startEnemyLoop()
         } else {
@@ -1065,10 +770,10 @@ class BattleScreen(
                 // dans l'état, même si son animation reste à jouer.
                 notifyStateChanged()
                 if (result != null) {
-                    showMessage(result.message.ifBlank { "L'ennemi agit…" }, true)
+                    showMessage(result.message.ifBlank { activity.getString(R.string.battle_l_ennemi_agit) }, true)
                 }
                 // Un nouvel élément de journal est plus fiable qu'un message parfois vide.
-                if (engine.state.log.size > before) logLabel.text = engine.state.log.last()
+                if (engine.state.log.size > before) views.logLabel.text = engine.state.log.last()
                 val shots = engine.consumeShotEvents()
                 if (shots.isNotEmpty()) {
                     shotAnimating = true
@@ -1103,8 +808,8 @@ class BattleScreen(
             Phase.PLAYER -> {
                 enemyLoopRunning = false
                 val playerHidden = engine.state.units.count { it.isPlayer && it.hidden }
-                val suffix = if (playerHidden > 0) " · $playerHidden unité(s) camouflée(s)" else ""
-                showMessage("Tour ${engine.state.round} — à vous d'agir.$suffix", true)
+                val suffix = if (playerHidden > 0) activity.getString(R.string.battle_hidden_suffix, playerHidden) else ""
+                showMessage(activity.getString(R.string.battle_turn_player, engine.state.round, suffix), true)
                 refresh()
             }
             Phase.ENEMY -> {
@@ -1121,10 +826,10 @@ class BattleScreen(
     }
 
     private fun showMessage(text: String, positive: Boolean) {
-        messageBanner.text = text
-        messageBanner.setTextColor(if (positive) Palette.TEXT else Palette.AMBER)
-        messageBanner.background = activity.roundedBg(Color.argb(228, 8, 13, 20), 9f, if (positive) Palette.BORDER else Palette.AMBER, 1f)
-        messageBanner.visibility = View.VISIBLE
+        views.messageBanner.text = text
+        views.messageBanner.setTextColor(if (positive) Palette.TEXT else Palette.AMBER)
+        views.messageBanner.background = activity.roundedBg(Color.argb(228, 8, 13, 20), 9f, if (positive) Palette.BORDER else Palette.AMBER, 1f)
+        views.messageBanner.visibility = View.VISIBLE
     }
 
     // ---------------------------------------------------------------------
@@ -1141,133 +846,39 @@ class BattleScreen(
         mapView.cancelShotAnimation()
         refresh()
 
-        val scrim = overlayLayer()
-        val panel = activity.panel(16f, Palette.PANEL, if (victory) Palette.GREEN else Palette.RED).apply {
-            setPadding(activity.dp(22f), activity.dp(18f), activity.dp(22f), activity.dp(18f))
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-        val panelWidth = min(activity.resources.displayMetrics.widthPixels - activity.dp(40f), activity.dp(480f))
-        scrim.addView(panel, FrameLayout.LayoutParams(panelWidth, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-
-        panel.addView(activity.heading(if (victory) "VICTOIRE" else "DÉFAITE", 34f, if (victory) Palette.GREEN else Palette.RED))
-        panel.addView(activity.vSpace(5))
-        positiveReport().let { (title, body) ->
-            panel.addView(activity.label(title, 16f, Palette.TEXT, bold = true, condensed = true))
-            panel.addView(activity.vSpace(3))
-            panel.addView(activity.label(body, 12.5f, Palette.MUTED).apply {
-                gravity = Gravity.CENTER
-                maxLines = 4
-            })
-        }
-        panel.addView(activity.vSpace(10))
-        val stats = activity.label(reportSummary(victory), 12f, Palette.TEXT, mono = true).apply {
-            gravity = Gravity.CENTER
-            setLineSpacing(activity.dp(2f).toFloat(), 1f)
-        }
-        panel.addView(stats)
-        panel.addView(activity.vSpace(14))
-        val button = HudButton(activity, "VOIR LE RAPPORT", HudButton.Kind.PRIMARY) {
-            if (victory) onVictory(engine) else onDefeat(engine)
-        }.apply {
-            tag = "btn_battle_report"
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            minimumHeight = activity.dp(46f)
-        }
-        panel.addView(button)
+        val (reason, survivorsLine) = positiveReport()
+        overlays.showOutcome(victory, reason, survivorsLine, reportSummary(victory))
     }
 
     private fun positiveReport(): Pair<String, String> {
         val reason = engine.state.resultReason.ifBlank {
-            if (engine.state.phase == Phase.VICTORY) "Objectif accompli." else "L'escouade n'est plus en état de combattre."
+            if (engine.state.phase == Phase.VICTORY) activity.getString(R.string.battle_outcome_reason_victory) else activity.getString(R.string.battle_outcome_reason_defeat)
         }
-        return Pair(reason, "Tour ${engine.state.round} · ${engine.state.units.count { it.isPlayer && it.alive }} survivant(s)")
+        return Pair(reason, activity.getString(R.string.battle_survivors_line, engine.state.round, engine.state.units.count { it.isPlayer && it.alive }))
     }
 
     private fun reportSummary(victory: Boolean): String {
         val reports = engine.reports()
         val lines = reports.map { r ->
-            val status = if (r.survived) "OK" else "KIA"
+            val status = if (r.survived) activity.getString(R.string.common_ok) else activity.getString(R.string.common_kia)
             val cls = r.cls.label.padEnd(11)
-            "%-15s %-11s  $status  ${r.kills} ÉLIM.".format(r.name.take(15), cls)
+            activity.getString(R.string.battle_report_line, r.name.take(15), cls, status, r.kills)
         }
-        return lines.joinToString("\n") + "\n\n" + (if (victory) "Objectif rempli" else "Mission à reprendre")
+        return lines.joinToString("\n") + "\n\n" + (if (victory) activity.getString(R.string.battle_report_objective_done) else activity.getString(R.string.battle_report_objective_failed))
     }
 
     private fun showBattleGuide() {
-        if (outcomeShown || overlay != null) return
+        if (outcomeShown || overlays.current != null) return
         if (engine.state.phase != Phase.PLAYER || enemyLoopRunning || shotAnimating) {
-            showMessage("L'aide est disponible pendant votre tour.", false)
+            showMessage(activity.getString(R.string.battle_l_aide_est_disponible_pendant_votre_tour), false)
             return
         }
-        val scrim = overlayLayer()
-        val panel = activity.panel(16f, Palette.PANEL, Palette.CYAN_DARK).apply {
-            setPadding(activity.dp(16f), activity.dp(12f), activity.dp(16f), activity.dp(12f))
-        }
-        val width = min(activity.resources.displayMetrics.widthPixels - activity.dp(36f), activity.dp(760f))
-        val height = min(activity.resources.displayMetrics.heightPixels - activity.dp(20f), activity.dp(372f))
-        scrim.addView(panel, FrameLayout.LayoutParams(width, height, Gravity.CENTER))
-        val header = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        panel.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        header.addView(activity.heading("TUTORIEL & LÉGENDE", 19f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(activity.label("AIDE DE COMBAT", 9.5f, Palette.AMBER, bold = true, letterSpacing = 0.1f))
-        panel.addView(activity.vSpace(5))
-        val scroll = ScrollView(activity).apply {
-            isVerticalScrollBarEnabled = false
-            isFillViewport = true
-        }
-        scroll.addView(GuideContent.build(activity), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        panel.addView(activity.vSpace(6))
-        val close = HudButton(activity, "FERMER L'AIDE", HudButton.Kind.PRIMARY) { removeOverlay(scrim) }.apply {
-            tag = "btn_guide_close"
-            minimumHeight = activity.dp(38f)
-            textSize = 12f
-        }
-        panel.addView(close, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        overlays.showGuide()
     }
 
     private fun showAbandonConfirm() {
-        if (outcomeShown || overlay != null) return
-        val scrim = overlayLayer()
-        val panel = activity.panel(16f, Palette.PANEL, Palette.BORDER).apply {
-            setPadding(activity.dp(20f), activity.dp(16f), activity.dp(20f), activity.dp(16f))
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-        val panelWidth = min(activity.resources.displayMetrics.widthPixels - activity.dp(32f), activity.dp(390f))
-        scrim.addView(panel, FrameLayout.LayoutParams(panelWidth, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        panel.addView(activity.heading("QUITTER LA MISSION ?", 21f, Palette.TEXT))
-        panel.addView(activity.vSpace(5))
-        panel.addView(activity.label("La progression de ce combat sera perdue.", 12f, Palette.MUTED).apply { gravity = Gravity.CENTER })
-        panel.addView(activity.vSpace(12))
-        val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        val stay = HudButton(activity, "POURSUIVRE", HudButton.Kind.PRIMARY) { removeOverlay(scrim) }.apply { tag = "btn_abandon_stay" }
-        val leave = HudButton(activity, "QUITTER", HudButton.Kind.DANGER) {
-            removeOverlay(scrim)
-            onAbandon()
-        }.apply { tag = "btn_abandon_confirm" }
-        row.addView(stay, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = activity.dp(8f) })
-        row.addView(leave, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        panel.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    }
-
-    private fun overlayLayer(): FrameLayout {
-        val scrim = FrameLayout(activity).apply {
-            setBackgroundColor(Color.argb(205, 3, 6, 11))
-            isClickable = true
-            isFocusable = true
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        }
-        root.addView(scrim)
-        overlay = scrim
-        return scrim
-    }
-
-    private fun removeOverlay(view: View) {
-        (view.parent as? ViewGroup)?.removeView(view)
-        if (overlay === view) overlay = null
+        if (outcomeShown || overlays.current != null) return
+        overlays.showAbandonConfirm()
     }
 
     companion object {
