@@ -50,6 +50,8 @@ class TacticalMapView(context: Context) : View(context) {
     var abilityCenter: Pos? = null
     var abilityRadius: Int = 1
     var abilityTint: Int = Palette.AMBER
+    /** Objectif (terminal non piraté ou relais actif) actionnable par l'opérateur sélectionné. */
+    var interactObjectivePos: Pos? = null
     var onCellTap: ((Pos) -> Unit)? = null
 
     private var cell = 40f
@@ -241,6 +243,7 @@ class TacticalMapView(context: Context) : View(context) {
         drawReachability(canvas, state.map.width)
         drawAbilityOverlay(canvas)
         drawObjectives(canvas, eng)
+        drawInteractionHighlight(canvas, eng)
         drawTargetRings(canvas, eng)
         drawUnits(canvas, eng)
         drawTargetBadges(canvas, eng)
@@ -701,6 +704,63 @@ class TacticalMapView(context: Context) : View(context) {
                 canvas.drawText(if (obj.hacked) "PIRATÉ" else "TERMINAL", cx, cy + cell * 0.5f, tinyText)
             }
         }
+    }
+
+    /**
+     * Surligne l'objectif actionnable par l'opérateur sélectionné : halo ambre, cadre pointillé,
+     * coins renforcés et badge PIRATER / SABOTER au-dessus de la case.
+     */
+    private fun drawInteractionHighlight(canvas: Canvas, eng: BattleEngine) {
+        val pos = interactObjectivePos ?: return
+        val objective = eng.state.objectives.firstOrNull { it.pos == pos } ?: return
+        val label = when {
+            objective.isTerminal && !objective.hacked -> "PIRATER"
+            objective.isActiveRelay -> "SABOTER"
+            else -> return
+        }
+        val accent = Palette.AMBER
+        val l = originX + pos.x * cell
+        val t = originY + pos.y * cell
+        // Halo et voile ambre pour distinguer l'objectif des cases de déplacement (cyan).
+        glow.color = withAlpha(accent, 62)
+        rect.set(l - cell * 0.04f, t - cell * 0.04f, l + cell * 1.04f, t + cell * 1.04f)
+        canvas.drawRoundRect(rect, cell * 0.2f, cell * 0.2f, glow)
+        fill.color = withAlpha(accent, 38)
+        rect.set(l + 1.5f, t + 1.5f, l + cell - 1.5f, t + cell - 1.5f)
+        canvas.drawRoundRect(rect, cell * 0.14f, cell * 0.14f, fill)
+        stroke.color = accent
+        stroke.strokeWidth = max(2.2f, density * 1.8f)
+        stroke.pathEffect = DashPathEffect(floatArrayOf(cell * 0.16f, cell * 0.09f), 0f)
+        canvas.drawRoundRect(rect, cell * 0.14f, cell * 0.14f, stroke)
+        stroke.pathEffect = null
+        // Coins pleins pour renforcer le repérage.
+        val corner = cell * 0.24f
+        val inset = 2.5f
+        stroke.strokeWidth = max(2.6f, density * 2.1f)
+        canvas.drawLine(l + inset, t + inset, l + inset + corner, t + inset, stroke)
+        canvas.drawLine(l + inset, t + inset, l + inset, t + inset + corner, stroke)
+        canvas.drawLine(l + cell - inset, t + inset, l + cell - inset - corner, t + inset, stroke)
+        canvas.drawLine(l + cell - inset, t + inset, l + cell - inset, t + inset + corner, stroke)
+        canvas.drawLine(l + inset, t + cell - inset, l + inset + corner, t + cell - inset, stroke)
+        canvas.drawLine(l + inset, t + cell - inset, l + inset, t + cell - inset - corner, stroke)
+        canvas.drawLine(l + cell - inset, t + cell - inset, l + cell - inset - corner, t + cell - inset, stroke)
+        canvas.drawLine(l + cell - inset, t + cell - inset, l + cell - inset, t + cell - inset - corner, stroke)
+        // Badge d'action au-dessus de la case.
+        tinyText.textAlign = Paint.Align.CENTER
+        tinyText.textSize = max(context.sp(9f), cell * 0.2f)
+        tinyText.color = accent
+        val textWidth = tinyText.measureText(label)
+        val badgeH = tinyText.textSize * 1.55f
+        val badgeW = textWidth + cell * 0.22f
+        val badgeCx = l + cell * 0.5f
+        val badgeBottom = t - cell * 0.06f
+        rect2.set(badgeCx - badgeW / 2f, badgeBottom - badgeH, badgeCx + badgeW / 2f, badgeBottom)
+        fill.color = Color.argb(228, 20, 14, 4)
+        canvas.drawRoundRect(rect2, badgeH * 0.32f, badgeH * 0.32f, fill)
+        stroke.color = accent
+        stroke.strokeWidth = max(1.2f, density)
+        canvas.drawRoundRect(rect2, badgeH * 0.32f, badgeH * 0.32f, stroke)
+        canvas.drawText(label, badgeCx, badgeBottom - badgeH * 0.24f, tinyText)
     }
 
     private fun drawTargetRings(canvas: Canvas, eng: BattleEngine) {

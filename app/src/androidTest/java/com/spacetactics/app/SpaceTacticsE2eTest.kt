@@ -1,14 +1,20 @@
 package com.spacetactics.app
 
 import android.content.Context
+import android.content.Intent
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import com.spacetactics.app.ui.TacticalMapView
+import com.spacetactics.core.model.Pos
 import org.junit.After
 import org.junit.Assert.fail
 import org.junit.Before
@@ -265,12 +271,143 @@ class SpaceTacticsE2eTest {
         waitForTag("main_menu")
     }
 
+    /**
+     * Mission EXTRACTION de bout en bout : piratage du terminal par appui réel sur sa case
+     * du plateau (callback onCellTap), sabotage du relais via la tuile contextuelle
+     * btn_interact, déplacement des deux opérateurs dans la zone d'extraction et victoire.
+     * Le scénario déterministe est fourni par l'extra d'Intent réservé aux tests.
+     */
+    @Test
+    fun extractionHackTerminalSabotageRelayAndVictory() {
+        launchExtractionScenario()
+        waitForTag("battle_root")
+        waitForTag("btn_end_turn", enabled = true)
+
+        // Sgt. Rook (2,2) est sélectionné par défaut et adjacent au terminal (3,2).
+        waitForTag("btn_interact", enabled = true)
+        waitForTextContaining("btn_interact", "PIRATER")
+        waitForTextContaining("battle_hint", "Terminal à portée : pirater")
+        waitForTextContaining("battle_objective", "Pirater le terminal")
+
+        // Piratage par appui tactile réel sur la tuile du terminal (onCellTap du plateau).
+        tapCell(Pos(3, 2))
+        waitForTextContaining("battle_objective", "Terminal piraté")
+        waitForTextContaining("battle_message", "piraté")
+        waitForTextContaining("battle_log", "pirate le terminal")
+        waitForTextContaining("battle_hint", "Plus de PA")
+        waitForTagHidden("btn_interact")
+
+        // Appui sur la case d'Ombre 7 (1,1) : sélection directe, adjacente au relais (0,2).
+        tapCell(Pos(1, 1))
+        waitForTag("btn_interact", enabled = true)
+        waitForTextContaining("btn_interact", "SABOTER")
+        waitForTextContaining("battle_hint", "Relais à portée : saboter")
+
+        // Sabotage via la tuile d'action contextuelle (clic réel sur ActionTile).
+        clickTag("btn_interact")
+        waitForTextContaining("battle_message", "Relais E2E endommagé (5/10)")
+        waitForTextContaining("battle_log", "sabote le relais")
+        // Relais encore actif mais opérateur sans PA : tuile visible, désactivée.
+        waitForTag("btn_interact")
+
+        // Fin de tour : sans hostile, le tour 2 revient immédiatement aux opérateurs.
+        clickTag("btn_end_turn")
+        waitForTextContaining("battle_log", "Tour 2")
+
+        // Tour 2 : Ombre 7 (toujours sélectionnée) entre dans la zone en (1,3).
+        tapCell(Pos(1, 3))
+        waitForTextContaining("battle_objective", "1/2 en zone")
+
+        // Sgt. Rook est sélectionné en (2,2) puis rejoint la zone en (2,3) :
+        // terminal piraté + tous les survivants en zone déclenchent la victoire EXTRACTION.
+        tapCell(Pos(2, 2))
+        tapCell(Pos(2, 3))
+        waitForTag("btn_battle_report")
+        waitForTextContaining("battle_phase", "VICTOIRE")
+        waitForTextContaining("battle_objective", "2/2 en zone")
+    }
+
     // ---------------------------------------------------------------------
     // Utilitaires
     // ---------------------------------------------------------------------
 
     private fun launch() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
+    }
+
+    private fun launchExtractionScenario() {
+        val intent = Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java).apply {
+            putExtra(MainActivity.EXTRA_E2E_SCENARIO, MainActivity.E2E_SCENARIO_EXTRACTION)
+        }
+        scenario = ActivityScenario.launch(intent)
+    }
+
+    /** Appui tactile réel sur une case du plateau : passe par onTouchEvent puis onCellTap. */
+    private fun tapCell(pos: Pos) {
+        var tapped = false
+        scenario?.onActivity { activity ->
+            val mapView = findMapView(activity.window.decorView) ?: return@onActivity
+            if (mapView.width <= 0 || mapView.height <= 0) return@onActivity
+            val (x, y) = mapView.cellCenter(pos)
+            val now = SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
+            val up = MotionEvent.obtain(now, now + 30, MotionEvent.ACTION_UP, x, y, 0)
+            try {
+                mapView.dispatchTouchEvent(down)
+                mapView.dispatchTouchEvent(up)
+            } finally {
+                down.recycle()
+                up.recycle()
+            }
+            tapped = true
+        }
+        if (!tapped) fail("Impossible d'appuyer sur la case (${pos.x}, ${pos.y}) : plateau introuvable.")
+    }
+
+    private fun findMapView(root: View): TacticalMapView? {
+        if (root is TacticalMapView) return root
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                findMapView(root.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun textOf(view: View): String {
+        if (view is TextView) return view.text?.toString().orEmpty()
+        if (view is ViewGroup) {
+            return (0 until view.childCount).joinToString(" ") { textOf(view.getChildAt(it)) }
+        }
+        return ""
+    }
+
+    private fun waitForTextContaining(tag: String, expected: String, timeoutMs: Long = 10_000) {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        var current = ""
+        while (SystemClock.uptimeMillis() < deadline) {
+            scenario?.onActivity { activity ->
+                val view = findByTag(activity.window.decorView, tag)
+                current = if (view != null && view.isShown) textOf(view) else ""
+            }
+            if (current.contains(expected)) return
+            Thread.sleep(120)
+        }
+        fail("La vue '$tag' ne contient pas « $expected » après $timeoutMs ms (texte actuel : « $current »)")
+    }
+
+    private fun waitForTagHidden(tag: String, timeoutMs: Long = 10_000) {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            var hidden = true
+            scenario?.onActivity { activity ->
+                val view = findByTag(activity.window.decorView, tag)
+                hidden = view == null || !view.isShown
+            }
+            if (hidden) return
+            Thread.sleep(120)
+        }
+        fail("La vue '$tag' est toujours affichée après $timeoutMs ms")
     }
 
     private fun clickTag(tag: String, scroll: Boolean = false) {

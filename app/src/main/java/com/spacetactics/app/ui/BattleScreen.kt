@@ -165,6 +165,7 @@ class BattleScreen(
     private lateinit var hintLabel: TextView
     private lateinit var attackTile: ActionTile
     private lateinit var abilityTile: ActionTile
+    private lateinit var interactTile: ActionTile
     private lateinit var overwatchTile: ActionTile
     private lateinit var hunkerTile: ActionTile
     private lateinit var hideTile: ActionTile
@@ -215,6 +216,7 @@ class BattleScreen(
         mapColumn.addView(mapContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         mapContainer.addView(mapView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         messageBanner = activity.label("", 11.5f, Palette.TEXT, bold = false).apply {
+            tag = "battle_message"
             gravity = Gravity.CENTER
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -245,11 +247,13 @@ class BattleScreen(
         mapColumn.addView(actionDock, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         attackTile = ActionTile(activity, "btn_attack", Palette.CYAN) { toggleTargetMode() }
         abilityTile = ActionTile(activity, "btn_ability", Palette.AMBER) { activateAbility() }
+        interactTile = ActionTile(activity, "btn_interact", Palette.AMBER) { doAction { engine.interact(it) } }
         overwatchTile = ActionTile(activity, "btn_overwatch", Palette.CYAN) { doAction { engine.overwatch(it) } }
         hunkerTile = ActionTile(activity, "btn_hunker", Palette.AMBER) { doAction { engine.hunker(it) } }
         hideTile = ActionTile(activity, "btn_hide", Palette.VIOLET) { doAction { engine.hide(it) } }
         passTile = ActionTile(activity, "btn_pass", Palette.MUTED) { doAction { engine.endUnitTurn(it) } }
-        val tiles = listOf(attackTile, abilityTile, overwatchTile, hunkerTile, hideTile, passTile)
+        interactTile.visibility = View.GONE
+        val tiles = listOf(attackTile, abilityTile, interactTile, overwatchTile, hunkerTile, hideTile, passTile)
         for ((index, tile) in tiles.withIndex()) {
             actionDock.addView(tile, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 if (index > 0) marginStart = activity.dp(3f)
@@ -289,12 +293,14 @@ class BattleScreen(
         roundLabel = activity.label("", 11f, Palette.MUTED, bold = true, mono = true)
         statusRow.addView(roundLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         phaseBadge = activity.label("À VOUS", 10f, Palette.CYAN, bold = true, condensed = true, letterSpacing = 0.06f).apply {
+            tag = "battle_phase"
             gravity = Gravity.CENTER
             background = roundedBg(Color.rgb(14, 44, 54), 7f, Palette.CYAN_DARK, 1f)
             setPadding(activity.dp(8f), activity.dp(3f), activity.dp(8f), activity.dp(3f))
         }
         statusRow.addView(phaseBadge)
         objectiveLabel = activity.label("", 11f, Palette.TEXT).apply {
+            tag = "battle_objective"
             maxLines = 2
             setPadding(0, 0, 0, activity.dp(5f))
         }
@@ -356,6 +362,7 @@ class BattleScreen(
         unitCard.addView(abilityLabel)
 
         hintLabel = activity.label("", 10.5f, Palette.MUTED).apply {
+            tag = "battle_hint"
             setPadding(activity.dp(2f), activity.dp(5f), activity.dp(2f), activity.dp(4f))
             maxLines = 4
             minHeight = activity.dp(30f)
@@ -381,6 +388,7 @@ class BattleScreen(
 
         // Bas du panneau : dernier log + fin de tour
         logLabel = activity.label("", 9.5f, Palette.DIM, mono = true).apply {
+            tag = "battle_log"
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(activity.dp(2f), activity.dp(2f), activity.dp(2f), activity.dp(3f))
@@ -420,7 +428,7 @@ class BattleScreen(
                 val terminal = state.objectives.firstOrNull { it.kind == ObjectiveKind.TERMINAL }
                 if (terminal?.hacked == true) {
                     val inZone = state.units.count { it.isPlayer && it.alive && it.pos in state.extractionZone }
-                    "Extraire l'escouade · $inZone/$livingPlayers en zone"
+                    "Terminal piraté · Extraire l'escouade · $inZone/$livingPlayers en zone"
                 } else "Pirater le terminal puis extraire l'escouade"
             }
             ObjectiveType.SURVIVE -> "Tenir jusqu'au tour ${state.surviveRounds} · tour ${state.round}"
@@ -493,6 +501,7 @@ class BattleScreen(
         val selected = selectedPlayer()
         val playerPhase = state.phase == Phase.PLAYER && !enemyLoopRunning && !outcomeShown && !shotAnimating
         val canAct = selected != null && playerPhase && selected.canAct
+        val interactTarget = selected?.let { engine.interactionTarget(it.id) }
         val inspectedEnemy = selected == null && currentUnit()?.isEnemy == true
         val blockReason: String? = when {
             shotAnimating -> "Tir en cours…"
@@ -568,6 +577,26 @@ class BattleScreen(
             active = ability != null && abilityModeActive && playerPhase
         )
 
+        // Tuile contextuelle : visible uniquement quand l'opérateur sélectionné est à portée
+        // d'un terminal non piraté ou d'un relais actif (règle fournie par le moteur).
+        interactTile.visibility = if (interactTarget == null) View.GONE else View.VISIBLE
+        interactTile.bind(
+            when {
+                interactTarget?.isTerminal == true -> "PIRATER"
+                interactTarget?.isRelay == true -> "SABOTER"
+                else -> "INTERAGIR"
+            },
+            when {
+                interactTarget == null -> "Aucune cible\nà portée"
+                shotAnimating -> "Tir en cours…"
+                blockReason != null -> blockReason
+                interactTarget.isTerminal -> "Terminal à portée\nTermine l'unité"
+                else -> "Relais à portée · -5 PV\nTermine l'unité"
+            },
+            enabled = canAct && interactTarget != null,
+            active = canAct && interactTarget != null
+        )
+
         val overwatchActive = selected?.overwatch == true
         overwatchTile.bind(
             "ALERTE",
@@ -640,6 +669,7 @@ class BattleScreen(
             mapView.targetObjectiveChances = emptyMap()
             mapView.abilityCells = emptySet()
             mapView.abilityCenter = null
+            mapView.interactObjectivePos = null
         }
         mapView.invalidate()
     }
@@ -654,6 +684,19 @@ class BattleScreen(
                 "Unité ennemie inspectée — touchez un opérateur pour reprendre le commandement."
             } else {
                 "Sélectionnez un opérateur pour agir."
+            }
+        }
+        val interactPrompt = if (selected.canAct) {
+            engine.interactionTarget(selected.id)?.let { target ->
+                if (target.isTerminal) "Terminal à portée : pirater (tuile PIRATER ou appui sur le terminal)."
+                else "Relais à portée : saboter (tuile SABOTER ou appui sur le relais)."
+            }
+        } else null
+        if (interactPrompt != null && mode == Mode.MOVE) {
+            return if (selected.ap > 0) {
+                "$interactPrompt Déplacement : 1 PA par case (cases cyan)."
+            } else {
+                interactPrompt
             }
         }
         return when (mode) {
@@ -692,6 +735,7 @@ class BattleScreen(
     private fun applyModeVisuals(selected: GameUnit?) {
         val state = engine.state
         mapView.abilityCenter = null
+        mapView.interactObjectivePos = null
         if (selected == null || !selected.isPlayer || !selected.alive || !selected.canAct) {
             mapView.reachable = emptySet()
             mapView.targetChances = emptyMap()
@@ -699,6 +743,8 @@ class BattleScreen(
             mapView.abilityCells = emptySet()
             return
         }
+        // Objectif actionnable par l'opérateur sélectionné (même règle que le moteur).
+        mapView.interactObjectivePos = engine.interactionTarget(selected.id)?.pos
         mapView.targetChances = emptyMap()
         mapView.targetObjectiveChances = emptyMap()
         mapView.reachable = emptySet()
@@ -792,6 +838,12 @@ class BattleScreen(
                     } else {
                         showMessage("Signature camouflée. Rapprochez-vous à 2 cases ou utilisez Marquage pour la révéler.", false)
                     }
+                    return
+                }
+                // Appui direct sur l'objectif à portée (terminal/relais) : même action que la tuile.
+                val interactTarget = selected?.let { engine.interactionTarget(it.id) }
+                if (selected != null && interactTarget != null && interactTarget.pos == pos) {
+                    doAction { engine.interact(it) }
                     return
                 }
                 if (selected != null && selected.ap > 0 && pos in engine.reachableTiles(selected.id)) {

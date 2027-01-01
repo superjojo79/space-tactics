@@ -1673,6 +1673,58 @@ class BattleEngineTest {
         assertFalse(e.interact(1).success)
     }
 
+    @Test
+    fun `interactionTarget expose le terminal prioritaire puis le relais actif a portee`() {
+        // Terminal adjacent (diagonale incluse) : cible tant qu'il n'est pas piraté.
+        val term = terminal(id = 60, x = 2, y = 2)
+        val p = mkUnit(1, Team.PLAYER, 2, 1, ap = 2)
+        val e = engine(listOf(p), objective = ObjectiveType.EXTRACTION, objectives = listOf(term), extraction = listOf(Pos(2, 1)))
+        assertEquals(60, e.interactionTarget(1)?.id)
+        assertTrue(e.interact(1).success)
+        assertNull(e.interactionTarget(1))
+        // Un terminal déjà piraté n'est plus une cible d'interaction.
+        val hackedOnly = engine(listOf(mkUnit(1, Team.PLAYER, 1, 1, ap = 2)), objective = ObjectiveType.EXTRACTION, objectives = listOf(term.copy(hacked = true)), extraction = listOf(Pos(1, 1)))
+        assertNull(hackedOnly.interactionTarget(1))
+        val before = snapshot(hackedOnly)
+        assertFalse(hackedOnly.interact(1).success)
+        assertEquals(before, snapshot(hackedOnly))
+
+        // Relais actif adjacent : cible jusqu'à sa destruction (5 PV par sabotage au corps-à-corps).
+        val r = relay(id = 50, x = 2, y = 1, hp = 10)
+        val pA = mkUnit(1, Team.PLAYER, 1, 1, ap = 2)
+        val pB = mkUnit(2, Team.PLAYER, 1, 2, ap = 2)
+        val eRelay = engine(listOf(pA, pB), objective = ObjectiveType.SABOTAGE, objectives = listOf(r))
+        assertEquals(50, eRelay.interactionTarget(1)?.id)
+        assertEquals(50, eRelay.interactionTarget(2)?.id)
+        assertTrue(eRelay.interact(1).success)
+        assertEquals(50, eRelay.interactionTarget(2)?.id)
+        assertTrue(eRelay.interact(2).success)
+        assertNull(eRelay.interactionTarget(1))
+        assertNull(eRelay.interactionTarget(2))
+
+        // Terminal prioritaire sur un relais adjacent.
+        val ePrio = engine(
+            listOf(mkUnit(1, Team.PLAYER, 1, 1, ap = 2)),
+            objective = ObjectiveType.SABOTAGE,
+            objectives = listOf(terminal(id = 61, x = 2, y = 1), relay(id = 51, x = 1, y = 2, hp = 10))
+        )
+        assertEquals(61, ePrio.interactionTarget(1)?.id)
+
+        // Hors portée (distance 2), unité absente ou hors de combat : aucune cible.
+        val eFar = engine(
+            listOf(mkUnit(1, Team.PLAYER, 1, 1, ap = 2), mkUnit(2, Team.PLAYER, 2, 1, ap = 0, alive = false, hp = 0)),
+            objective = ObjectiveType.SABOTAGE,
+            objectives = listOf(relay(id = 52, x = 3, y = 1, hp = 10), terminal(id = 62, x = 7, y = 7))
+        )
+        assertNull(eFar.interactionTarget(1))
+        assertNull(eFar.interactionTarget(2))
+        assertNull(eFar.interactionTarget(99))
+        // La phase et les PA n'influencent pas la cible : les gardes restent dans interact().
+        val ePhase = engine(listOf(mkUnit(1, Team.PLAYER, 1, 1, ap = 0)), objective = ObjectiveType.SABOTAGE, objectives = listOf(relay(id = 53, x = 2, y = 1, hp = 10)), phase = Phase.ENEMY)
+        assertEquals(53, ePhase.interactionTarget(1)?.id)
+        assertFalse(ePhase.interact(1).success)
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Tours et IA
     // ---------------------------------------------------------------------------------------------
