@@ -654,7 +654,7 @@ class CampaignEngineTest {
         assertEquals(8, doctrine.aim)
         assertEquals(3, doctrine.maxHp)
         assertEquals(2, doctrine.firstHitShield)
-        assertEquals(1, assault.shieldLeft)
+        assertEquals(2, assault.shieldLeft)
 
         val marksman = squad.first { it.cls == UnitClass.MARKSMAN }
         assertEquals(12 + 2 + 3, marksman.maxHp)

@@ -226,7 +226,7 @@ Chaque faction dispose de son propre arbre de 10 technologies. Les prérequis et
 | Fluides cinétiques | +1 mobilité | — |
 | Nano-réparation | +3 au soin | Optiques prédictives |
 | Explosifs à plasma | Rayon de grenade +1, dégâts +1 | Fluides cinétiques |
-| Bouclier adaptatif | Absorbe 2 dégâts du premier coup reçu par bataille | Alliages réactifs |
+| Bouclier adaptatif | Absorbe jusqu'à 2 dégâts du premier coup reçu par unité et par bataille (le surplus éventuel passe) | Alliages réactifs |
 | Ciblage distribué | +15 visée en Overwatch, +8 au bonus de Marquage | Optiques prédictives |
 | Logistique orbitale | +15 % de récompenses | Balistique avancée |
 
@@ -241,7 +241,7 @@ Chaque faction dispose de son propre arbre de 10 technologies. Les prérequis et
 | Régénération cellulaire | +3 au soin | Yeux composés |
 | Spores explosives | Rayon de grenade +1, dégâts +1 | Instinct grégaire |
 | Carapace réactive | +3 PV max, +1 armure | Chitine durcie |
-| Symbiose adaptative | Absorbe 2 dégâts du premier coup reçu par bataille | Chitine durcie |
+| Symbiose adaptative | Absorbe jusqu'à 2 dégâts du premier coup reçu par unité et par bataille (le surplus éventuel passe) | Chitine durcie |
 | Esprit de ruche | +15 visée en Overwatch, +8 au bonus de Marquage | Yeux composés |
 | Moisson du Voile | +15 % de récompenses | Crocs acérés |
 
@@ -255,7 +255,7 @@ Chaque faction dispose de son propre arbre de 10 technologies. Les prérequis et
 | Exosquelette de siège | +1 mobilité | — |
 | Charges thermobariques | Rayon de grenade +1, dégâts +1 | Exosquelette de siège |
 | Retranchement lourd | +3 PV max, +1 armure | Plaques de blindage |
-| Égide cendrée | Absorbe 2 dégâts du premier coup reçu par bataille | Plaques de blindage |
+| Égide cendrée | Absorbe jusqu'à 2 dégâts du premier coup reçu par unité et par bataille (le surplus éventuel passe) | Plaques de blindage |
 | Discipline de fer | +15 visée en Overwatch, +8 au bonus de Marquage | Viseurs de campagne |
 | Contrats de guerre | +15 % de récompenses | Munitions perforantes |
 | Ateliers de campagne | +3 au soin | Exosquelette de siège |

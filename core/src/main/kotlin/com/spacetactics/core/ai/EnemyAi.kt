@@ -113,10 +113,6 @@ object EnemyAi {
         }
 
         // --- Action principale depuis la position réelle ---------------------------------
-        val objectives = state.objectives
-        val sabotage = state.objectiveType == ObjectiveType.SABOTAGE
-        val relayAdjacent = sabotage && objectives.any { it.isActiveRelay && it.pos.chebyshevTo(mover.pos) <= 1 }
-
         // Colosse ou Goliath : grenade dès qu'elle touche au moins 2 joueurs ou 1 joueur + du décor.
         if (usesHeavyGrenade(mover.archetype) &&
             mover.ability == AbilityType.FRAG_GRENADE &&
@@ -130,24 +126,12 @@ object EnemyAi {
             }
         }
 
-        var shooter = engine.unit(mover.id)
+        val shooter = engine.unit(mover.id)
         if (shooter != null && shooter.alive && shooter.ap > 0) {
             val shot = bestShot(engine, shooter, shooter.pos, targets)
-            val goodShot = shot != null && (shot.chance >= 25 || (shot.chance >= 12 && shot.score >= 15.0))
-            // Priorité au tir sur les joueurs ; un relais adjacent n'est attaqué qu'à défaut de bon tir.
-            if (shot != null && (!relayAdjacent || goodShot)) {
+            // L'IA ne tire que sur les opérateurs : elle ne sabote et ne vise jamais un relais.
+            if (shot != null) {
                 val res = engine.shoot(shooter.id, shot.target.id)
-                if (res.success) return res
-                last = res
-            }
-            if (relayAdjacent) {
-                val res = engine.interact(shooter.id)
-                if (res.success) return res
-                last = res
-            }
-            val afterInteract = engine.unit(shooter.id)
-            if (afterInteract != null && afterInteract.alive && afterInteract.ap > 0 && shot != null) {
-                val res = engine.shoot(afterInteract.id, shot.target.id)
                 if (res.success) return res
                 last = res
             }
@@ -381,14 +365,19 @@ object EnemyAi {
         return best
     }
 
+    private fun damageAfterArmorAndShield(raw: Int, target: Unit, armorReduction: Int = 0): Int {
+        val dealt = max(1, raw - max(0, target.armor - armorReduction))
+        val absorbed = min(target.shieldLeft.coerceAtLeast(0), dealt)
+        return dealt - absorbed
+    }
+
     private fun averageDamage(attacker: Unit, target: Unit): Double {
-        if (target.shieldLeft > 0) return 0.0
         val lo = min(attacker.weapon.minDamage, attacker.weapon.maxDamage)
         val hi = max(attacker.weapon.minDamage, attacker.weapon.maxDamage)
         var total = 0.0
         var count = 0
         for (d in lo..hi) {
-            total += max(1, d - target.armor).toDouble()
+            total += damageAfterArmorAndShield(d, target).toDouble()
             count++
         }
         return if (count == 0) 0.0 else total / count
@@ -401,9 +390,8 @@ object EnemyAi {
         archetype == EnemyArchetype.SPECTER || archetype == EnemyArchetype.HUMAN_SPEC_OPS
 
     private fun maxDamageAfterArmor(attacker: Unit, target: Unit): Int {
-        if (target.shieldLeft > 0) return 0
         val hi = max(attacker.weapon.minDamage, attacker.weapon.maxDamage)
-        return max(1, hi - target.armor)
+        return damageAfterArmorAndShield(hi, target)
     }
 
     private fun targetScore(attacker: Unit, target: Unit, chance: Int, from: Pos): Double {
@@ -439,8 +427,14 @@ object EnemyAi {
     ): GrenadeChoice? {
         val state = engine.state
         val map = state.map
-        val radius = 1 + state.doctrine.grenadeRadiusBonus
-        val damage = FRAG_DAMAGE + state.doctrine.grenadeDamageBonus
+        // L'IA ne pilote que des hostiles : elle n'utilise jamais la doctrine du joueur.
+        val radius = 1
+        val damage = FRAG_DAMAGE
+        val activeRelays = if (state.objectiveType == ObjectiveType.SABOTAGE) {
+            state.objectives.filter { it.isActiveRelay }
+        } else {
+            emptyList()
+        }
         var best: GrenadeChoice? = null
         for (dy in -FRAG_RANGE..FRAG_RANGE) {
             for (dx in -FRAG_RANGE..FRAG_RANGE) {
@@ -449,6 +443,23 @@ object EnemyAi {
                 if (!map.inBounds(center)) continue
                 val playersHit = targets.count { it.alive && it.pos.chebyshevTo(center) <= radius }
                 if (playersHit == 0) continue
+                if (activeRelays.isNotEmpty()) {
+                    val relayDistance = activeRelays.minOf { it.pos.chebyshevTo(center) }
+                    if (relayDistance <= radius) continue
+                    // Un baril dans la zone peut déclencher une chaîne imprévisible : interdit près des relais.
+                    var explosiveInZone = false
+                    for (cy in -radius..radius) {
+                        for (cx in -radius..radius) {
+                            val tile = map.tileAt(Pos(center.x + cx, center.y + cy)) ?: continue
+                            if (tile.type == TileType.EXPLOSIVE && tile.hp > 0) {
+                                explosiveInZone = true
+                                break
+                            }
+                        }
+                        if (explosiveInZone) break
+                    }
+                    if (explosiveInZone) continue
+                }
                 var decorHit = 0
                 for (cy in -radius..radius) {
                     for (cx in -radius..radius) {
@@ -460,8 +471,7 @@ object EnemyAi {
                 var score = playersHit * 12.0 + min(decorHit, 4) * 1.0
                 for (t in targets) {
                     if (!t.alive || t.pos.chebyshevTo(center) > radius) continue
-                    if (t.shieldLeft > 0) continue
-                    val dealt = max(1, damage - max(0, t.armor - 1))
+                    val dealt = damageAfterArmorAndShield(damage, t, armorReduction = 1)
                     if (dealt >= t.hp) score += 15.0
                 }
                 val alliesInZone = state.units.count { ally ->

@@ -202,8 +202,7 @@ class TacticalMapView(context: Context) : View(context) {
 
     fun cellAt(px: Float, py: Float): Pos? {
         val map = engine?.state?.map ?: return null
-        val x = ((px - originX) / cell).toInt()
-        val y = ((py - originY) / cell).toInt()
+        val (x, y) = cellIndexAt(px, py, originX, originY, cell) ?: return null
         val pos = Pos(x, y)
         return if (map.inBounds(pos)) pos else null
     }
@@ -369,8 +368,10 @@ class TacticalMapView(context: Context) : View(context) {
             ev.objective && ev.hit -> "RELAIS -${ev.damage}"
             ev.objective -> "RATÉ"
             !ev.hit -> "RATÉ"
-            ev.shielded -> "BOUCLIER"
+            ev.shielded && ev.damage == 0 -> "ABSORBÉ"
+            ev.killed && ev.shielded -> "ÉLIMINÉ · BOUCLIER"
             ev.killed -> "ÉLIMINÉ"
+            ev.shielded -> "-${ev.damage} PV · BOUCLIER"
             ev.critical -> "CRITIQUE -${ev.damage}"
             else -> "-${ev.damage} PV"
         }
@@ -790,13 +791,17 @@ class TacticalMapView(context: Context) : View(context) {
 
     private fun drawUnits(canvas: Canvas, eng: BattleEngine) {
         val state = eng.state
+        val livingPlayerPositions = state.units
+            .filter { it.alive && it.team == Team.PLAYER }
+            .map { it.pos }
         for (unit in state.units) {
             if (!unit.alive) continue
-            val (cx, cy) = cellCenter(unit.pos)
-            if (unit.team == Team.ENEMY && unit.hidden) {
-                drawHiddenEnemy(canvas, cx, cy)
-                continue
+            // Un ennemi camouflé hors détection n'est pas rendu : sa case ne doit pas être révélée.
+            if (unit.team == Team.ENEMY && unit.hidden && unit.markedRounds <= 0) {
+                val detected = livingPlayerPositions.any { it.chebyshevTo(unit.pos) <= 2 }
+                if (!detected) continue
             }
+            val (cx, cy) = cellCenter(unit.pos)
             val selected = unit.id == selectedUnitId
             val radius = cell * when {
                 unit.team == Team.ENEMY && unit.archetype == com.spacetactics.core.model.EnemyArchetype.COLOSSUS -> 0.39f
@@ -954,19 +959,6 @@ class TacticalMapView(context: Context) : View(context) {
                 canvas.drawText(unit.name.take(1), cx, cy + r * 0.32f, tinyText)
             }
         }
-    }
-
-    private fun drawHiddenEnemy(canvas: Canvas, cx: Float, cy: Float) {
-        glow.color = Color.argb(22, 255, 90, 90)
-        canvas.drawCircle(cx, cy, cell * 0.4f, glow)
-        stroke.color = Color.argb(95, 255, 110, 110)
-        stroke.strokeWidth = max(1.4f, density)
-        stroke.pathEffect = DashPathEffect(floatArrayOf(cell * 0.09f, cell * 0.09f), 0f)
-        canvas.drawCircle(cx, cy, cell * 0.25f, stroke)
-        stroke.pathEffect = null
-        tinyText.textSize = cell * 0.28f
-        tinyText.color = Color.argb(120, 255, 145, 145)
-        canvas.drawText("?", cx, cy + cell * 0.1f, tinyText)
     }
 
     private fun drawStatusBadges(canvas: Canvas, eng: BattleEngine, unit: GameUnit, cx: Float, cy: Float, radius: Float) {

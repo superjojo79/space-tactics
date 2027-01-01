@@ -201,7 +201,7 @@ object UnitCatalog {
             level = level,
             rosterId = rosterId,
             weaponTier = tier,
-            shieldLeft = if (bonuses.firstHitShield > 0) 1 else 0
+            shieldLeft = bonuses.firstHitShield.coerceAtLeast(0)
         )
     }
 

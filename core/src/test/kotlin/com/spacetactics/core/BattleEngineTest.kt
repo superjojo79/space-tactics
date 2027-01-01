@@ -866,6 +866,53 @@ class BattleEngineTest {
         assertEquals(0, en.unit(1)!!.ap) // le tir de réaction ne consomme pas d'AP supplémentaire
     }
 
+    @Test
+    fun `overwatch joueur applique le bonus de doctrine`() {
+        val watcher = mkUnit(1, Team.PLAYER, 1, 1, aim = 50, weapon = wpn(dmg = 1, range = 10),
+            overwatch = true, ap = 0, acted = true)
+        val mover = mkUnit(2, Team.ENEMY, 5, 1, hp = 10, mobility = 2, ap = 2)
+        val en = engine(
+            listOf(watcher.copy(), mover.copy()),
+            seed = 3L,
+            doctrine = SquadBonuses(overwatchBonus = 5),
+            phase = Phase.ENEMY
+        )
+        assertTrue(en.moveUnit(2, Pos(3, 1)).success)
+        val reaction = en.state.log.first { it.contains("ouvre le feu en réaction") }
+        // 50 de visée - 10 de pénalité de veille + 5 de doctrine.
+        assertTrue(reaction.contains("(45% de chances)"))
+        assertFalse(en.unit(1)!!.overwatch)
+    }
+
+    @Test
+    fun `overwatch sans doctrine garde la penalite pleine`() {
+        val watcher = mkUnit(1, Team.PLAYER, 1, 1, aim = 50, weapon = wpn(dmg = 1, range = 10),
+            overwatch = true, ap = 0, acted = true)
+        val mover = mkUnit(2, Team.ENEMY, 5, 1, hp = 10, mobility = 2, ap = 2)
+        val en = engine(listOf(watcher.copy(), mover.copy()), seed = 3L, phase = Phase.ENEMY)
+        assertTrue(en.moveUnit(2, Pos(3, 1)).success)
+        val reaction = en.state.log.first { it.contains("ouvre le feu en réaction") }
+        // 50 de visée - 10 de pénalité de veille.
+        assertTrue(reaction.contains("(40% de chances)"))
+    }
+
+    @Test
+    fun `veilleur hostile ne beneficie pas de la doctrine joueur`() {
+        val mover = mkUnit(1, Team.PLAYER, 1, 1, hp = 10, mobility = 4)
+        val watcher = mkUnit(2, Team.ENEMY, 5, 1, aim = 50, weapon = wpn(dmg = 1, range = 10),
+            overwatch = true, ap = 0, acted = true)
+        val en = engine(
+            listOf(mover.copy(), watcher.copy()),
+            seed = 3L,
+            doctrine = SquadBonuses(overwatchBonus = 5),
+            phase = Phase.PLAYER
+        )
+        assertTrue(en.moveUnit(1, Pos(3, 1)).success)
+        val reaction = en.state.log.first { it.contains("ouvre le feu en réaction") }
+        // Le bonus de doctrine ne s'applique qu'aux unités du joueur.
+        assertTrue(reaction.contains("(40% de chances)"))
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Tir
     // ---------------------------------------------------------------------------------------------
@@ -978,24 +1025,119 @@ class BattleEngineTest {
     }
 
     @Test
-    fun `bouclier adaptatif absorbe le premier tir`() {
-        val p = mkUnit(1, Team.PLAYER, 1, 1, aim = 70, weapon = wpn(dmg = 4, range = 10))
-        val t = mkUnit(2, Team.ENEMY, 4, 1, hp = 10, shieldLeft = 1)
+    fun `bouclier de premier coup absorbe deux degats et laisse passer le surplus`() {
+        val p = mkUnit(1, Team.PLAYER, 1, 1, aim = 70, weapon = wpn(dmg = 5, range = 10))
+        val t = mkUnit(2, Team.ENEMY, 4, 1, hp = 10, shieldLeft = 2)
         val hitSeed = findSeed { s ->
             val en = engine(listOf(p.copy(), t.copy()), seed = s)
-            en.shoot(1, 2).success && en.unit(2)!!.shieldLeft == 0
+            en.shoot(1, 2).success && en.unit(2)!!.hp == 7 && en.unit(2)!!.shieldLeft == 0
         }
         val e = engine(listOf(p.copy(), t.copy()), seed = hitSeed)
         assertTrue(e.shoot(1, 2).success)
-        assertEquals(10, e.unit(2)!!.hp)
+        assertEquals(7, e.unit(2)!!.hp)
         assertEquals(0, e.unit(2)!!.shieldLeft)
-        assertTrue(e.state.log.any { it.contains("bouclier") })
+        assertEquals(0, e.unit(1)!!.kills)
+        assertTrue(e.state.log.any { it.contains("absorbe 2 dégât") && it.contains("3 passent") })
         val shieldShot = e.consumeLastShot()
         assertNotNull(shieldShot)
         assertTrue(shieldShot!!.hit)
         assertTrue(shieldShot.shielded)
+        assertEquals(2, shieldShot.absorbed)
+        assertEquals(3, shieldShot.damage)
+        assertFalse(shieldShot.killed)
+    }
+
+    @Test
+    fun `bouclier partiel qui laisse passer un coup letal credite le kill`() {
+        val p = mkUnit(1, Team.PLAYER, 1, 1, aim = 70, weapon = wpn(dmg = 5, range = 10))
+        val t = mkUnit(2, Team.ENEMY, 4, 1, hp = 2, shieldLeft = 2)
+        val hitSeed = findSeed { s ->
+            val en = engine(listOf(p.copy(), t.copy()), seed = s)
+            en.shoot(1, 2).success && !en.unit(2)!!.alive
+        }
+        val e = engine(listOf(p.copy(), t.copy()), seed = hitSeed)
+
+        val result = e.shoot(1, 2)
+        assertTrue(result.success)
+
+        val target = e.unit(2)!!
+        assertFalse(target.alive)
+        assertEquals(0, target.hp)
+        assertEquals(0, target.shieldLeft)
+        assertEquals(1, e.unit(1)!!.kills)
+        val shot = e.consumeLastShot()
+        assertNotNull(shot)
+        assertTrue(shot!!.killed)
+        assertTrue(shot.shielded)
+        assertEquals(2, shot.absorbed)
+        assertEquals(3, shot.damage)
+        assertTrue(result.message.contains("2 dégâts absorbés") && result.message.contains("3 dégâts passent"))
+        assertTrue(e.state.log.any { it.contains("abat") })
+    }
+
+    @Test
+    fun `bouclier de premier coup absorbe totalement un tir faible sans kill`() {
+        val p = mkUnit(1, Team.PLAYER, 1, 1, aim = 70, weapon = wpn(dmg = 2, range = 10))
+        val t = mkUnit(2, Team.ENEMY, 4, 1, hp = 1, shieldLeft = 2)
+        val hitSeed = findSeed { s ->
+            val en = engine(listOf(p.copy(), t.copy()), seed = s)
+            en.shoot(1, 2).success && en.unit(2)!!.hp == 1 && en.unit(2)!!.shieldLeft == 0
+        }
+        val e = engine(listOf(p.copy(), t.copy()), seed = hitSeed)
+        assertTrue(e.shoot(1, 2).success)
+        val target = e.unit(2)!!
+        assertTrue(target.alive)
+        assertEquals(1, target.hp)
+        assertEquals(0, target.shieldLeft)
+        assertEquals(0, e.unit(1)!!.kills)
+        assertTrue(e.state.log.any { it.contains("absorption totale") })
+        val shieldShot = e.consumeLastShot()
+        assertNotNull(shieldShot)
+        assertTrue(shieldShot!!.hit)
+        assertTrue(shieldShot.shielded)
+        assertEquals(2, shieldShot.absorbed)
         assertEquals(0, shieldShot.damage)
         assertFalse(shieldShot.killed)
+    }
+
+    @Test
+    fun `grenade applique le bouclier avant les degats de zone`() {
+        val caster = mkUnit(
+            1, Team.ENEMY, 1, 1, ap = 2,
+            ability = AbilityType.FRAG_GRENADE, charges = 1
+        )
+        val target = mkUnit(2, Team.PLAYER, 5, 1, hp = 10, shieldLeft = 2)
+        val e = engine(listOf(caster, target), phase = Phase.ENEMY)
+
+        assertTrue(e.useAbility(1, Pos(5, 1)).success)
+
+        assertEquals(8, e.unit(2)!!.hp) // 4 bruts - 2 absorbés
+        assertEquals(0, e.unit(2)!!.shieldLeft)
+        assertTrue(
+            e.state.log.any {
+                it.contains("absorbe 2 dégâts") && it.contains("2 dégâts passent")
+            }
+        )
+    }
+
+    @Test
+    fun `explosion de baril applique l absorption partielle du bouclier`() {
+        val map = mapWith(
+            placements = mapOf(Pos(3, 3) to Tile.destructible(TileType.EXPLOSIVE, 4))
+        )
+        val caster = mkUnit(
+            1, Team.PLAYER, 6, 6, ap = 2,
+            ability = AbilityType.FRAG_GRENADE, charges = 1
+        )
+        val target = mkUnit(2, Team.ENEMY, 3, 1, hp = 10, shieldLeft = 2)
+        val e = engine(listOf(caster, target), map = map)
+
+        assertTrue(e.useAbility(1, Pos(3, 3)).success)
+
+        assertEquals(TileType.RUBBLE, e.state.map.get(Pos(3, 3)).type)
+        assertEquals(8, e.unit(2)!!.hp) // souffle 4 - 2 absorbés
+        assertEquals(0, e.unit(2)!!.shieldLeft)
+        assertTrue(e.state.log.any { it.contains("absorbe 2 dégâts") })
     }
 
     @Test
@@ -1354,6 +1496,52 @@ class BattleEngineTest {
         assertEquals(6, o2.hp)
         assertFalse(o2.destroyed)
         assertEquals(Phase.PLAYER, e.state.phase) // pas encore tous les relais détruits
+    }
+
+    @Test
+    fun `grenade ennemie garde rayon un et quatre degats sous doctrine surchargee`() {
+        val caster = mkUnit(
+            1, Team.ENEMY, 1, 1, ap = 2,
+            ability = AbilityType.FRAG_GRENADE, charges = 1
+        )
+        val center = mkUnit(2, Team.PLAYER, 5, 1, hp = 10)
+        val adjacent = mkUnit(3, Team.PLAYER, 6, 1, hp = 10, armor = 1)
+        val outside = mkUnit(4, Team.PLAYER, 7, 1, hp = 10)
+        val e = engine(
+            listOf(caster, center, adjacent, outside),
+            doctrine = SquadBonuses(grenadeRadiusBonus = 3, grenadeDamageBonus = 5),
+            phase = Phase.ENEMY
+        )
+
+        assertTrue(e.useAbility(1, Pos(5, 1)).success)
+
+        assertEquals(6, e.unit(2)!!.hp) // 4 dégâts, sans bonus de doctrine
+        assertEquals(6, e.unit(3)!!.hp) // armure 1 réduite à 0, 4 dégâts
+        assertEquals(10, e.unit(4)!!.hp) // hors rayon 1
+        assertEquals(0, e.unit(1)!!.abilityCharges)
+        assertEquals(0, e.unit(1)!!.ap)
+    }
+
+    @Test
+    fun `grenade joueur transmet ses degats de doctrine au decor et aux relais`() {
+        val map = mapWith(
+            placements = mapOf(Pos(4, 1) to Tile.destructible(TileType.HALF_COVER, 10))
+        )
+        val p = mkUnit(1, Team.PLAYER, 1, 1, ap = 2, ability = AbilityType.FRAG_GRENADE, charges = 1)
+        val relay = relay(id = 50, x = 5, y = 2, hp = 10)
+        val e = engine(
+            listOf(p),
+            map = map,
+            objective = ObjectiveType.SABOTAGE,
+            objectives = listOf(relay),
+            doctrine = SquadBonuses(grenadeDamageBonus = 1)
+        )
+
+        assertTrue(e.useAbility(1, Pos(5, 1)).success)
+
+        assertEquals(5, e.state.map.get(Pos(4, 1)).hp) // 4 + 1 de doctrine
+        assertEquals(5, e.state.objectives.single().hp)
+        assertFalse(e.state.objectives.single().destroyed)
     }
 
     @Test
@@ -1723,6 +1911,28 @@ class BattleEngineTest {
         val ePhase = engine(listOf(mkUnit(1, Team.PLAYER, 1, 1, ap = 0)), objective = ObjectiveType.SABOTAGE, objectives = listOf(relay(id = 53, x = 2, y = 1, hp = 10)), phase = Phase.ENEMY)
         assertEquals(53, ePhase.interactionTarget(1)?.id)
         assertFalse(ePhase.interact(1).success)
+    }
+
+    @Test
+    fun `interact hostile est refuse sans modifier le relais adjacent`() {
+        val enemy = mkUnit(2, Team.ENEMY, 2, 1, ap = 2)
+        val player = mkUnit(1, Team.PLAYER, 8, 8)
+        val r = relay(id = 50, x = 1, y = 1, hp = 10)
+        val e = engine(
+            listOf(player, enemy),
+            objective = ObjectiveType.SABOTAGE,
+            objectives = listOf(r),
+            phase = Phase.ENEMY
+        )
+        val before = snapshot(e)
+
+        val result = e.interact(2)
+
+        assertFalse(result.success)
+        assertTrue(result.message.contains("Seuls les opérateurs"))
+        assertEquals(before, snapshot(e))
+        assertEquals(10, e.state.objectives.single().hp)
+        assertEquals(2, e.unit(2)!!.ap)
     }
 
     // ---------------------------------------------------------------------------------------------

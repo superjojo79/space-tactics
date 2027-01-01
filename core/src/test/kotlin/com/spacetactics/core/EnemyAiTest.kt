@@ -16,6 +16,7 @@ import com.spacetactics.core.model.ObjectiveKind
 import com.spacetactics.core.model.ObjectiveType
 import com.spacetactics.core.model.Phase
 import com.spacetactics.core.model.Pos
+import com.spacetactics.core.model.SquadBonuses
 import com.spacetactics.core.model.Team
 import com.spacetactics.core.model.Tile
 import com.spacetactics.core.model.TileType
@@ -320,12 +321,89 @@ class EnemyAiTest {
         }
     }
 
+    @Test
+    fun colossusGrenadeIgnoresPlayerDoctrineAndKeepsRadiusOne() {
+        val w = 12
+        val h = 8
+        val tiles = openTiles(w, h)
+        val p1 = Pos(3, 4)
+        val p2 = Pos(4, 4)
+        val far = Pos(9, 4)
+        val enemyPos = Pos(7, 4)
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(p1, p2, far),
+            enemies = listOf(EnemySpawn(EnemyArchetype.COLOSSUS, enemyPos))
+        )
+        val engine = BattleEngine.create(
+            m,
+            squad(UnitClass.ASSAULT, UnitClass.ASSAULT, UnitClass.MARKSMAN),
+            seed = 51L,
+            doctrine = SquadBonuses(grenadeRadiusBonus = 3, grenadeDamageBonus = 5)
+        )
+        engine.endPlayerTurn()
+        val colossus = engine.livingUnits(Team.ENEMY).single()
+        val nearPlayers = engine.livingUnits(Team.PLAYER).filter { it.pos == p1 || it.pos == p2 }
+        val farPlayer = engine.livingUnits(Team.PLAYER).single { it.pos == far }
+
+        EnemyAi.takeAction(engine, colossus)
+
+        assertEquals("la grenade a été consommée", 0, colossus.abilityCharges)
+        assertTrue("la grenade a été lancée", engine.state.log.any { it.contains("grenade") })
+        for (p in nearPlayers) {
+            assertEquals("le groupe proche subit exactement 4 dégâts", p.maxHp - 4, p.hp)
+        }
+        assertEquals(
+            "la cible hors rayon 1 ne doit pas être touchée par la doctrine",
+            farPlayer.maxHp,
+            farPlayer.hp
+        )
+    }
+
+    @Test
+    fun colossusGrenadeEstimateDoesNotFavorDoctrineBoostedLethalCenter() {
+        val w = 14
+        val h = 8
+        val tiles = openTiles(w, h)
+        // Le centre secondaire ne touche qu'une cible affaiblie et un décor.
+        tiles.put(w, 8, 5, Tile.destructible(TileType.HALF_COVER, 4))
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(Pos(4, 4), Pos(4, 5), Pos(8, 4)),
+            enemies = listOf(EnemySpawn(EnemyArchetype.COLOSSUS, Pos(6, 4)))
+        )
+        val engine = BattleEngine.create(
+            m,
+            squad(UnitClass.ASSAULT, UnitClass.ASSAULT, UnitClass.MARKSMAN),
+            seed = 52L,
+            doctrine = SquadBonuses(grenadeDamageBonus = 5)
+        )
+        engine.endPlayerTurn()
+        val colossus = engine.livingUnits(Team.ENEMY).single()
+        val clustered = engine.livingUnits(Team.PLAYER).filter { it.pos == Pos(4, 4) || it.pos == Pos(4, 5) }
+        val weakened = engine.livingUnits(Team.PLAYER).single { it.pos == Pos(8, 4) }
+        weakened.hp = 6
+
+        EnemyAi.takeAction(engine, colossus)
+
+        assertEquals("la grenade a été consommée", 0, colossus.abilityCharges)
+        assertTrue("la grenade a été lancée", engine.state.log.any { it.contains("grenade") })
+        for (p in clustered) {
+            assertTrue("le centre groupé reste prioritaire", p.hp < p.maxHp)
+        }
+        assertEquals(
+            "le centre secondaire ne doit pas être choisi grâce aux dégâts de doctrine",
+            6,
+            weakened.hp
+        )
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Objectifs : sabotage & extraction
     // ---------------------------------------------------------------------------------------------
 
     @Test
-    fun sabotageEnemyInteractsWithAdjacentRelayWhenNoGoodShot() {
+    fun sabotageEnemyDefendsWithoutInteractingWithAdjacentRelay() {
         val w = 14
         val h = 8
         val tiles = openTiles(w, h)
@@ -348,8 +426,8 @@ class EnemyAiTest {
         EnemyAi.takeAction(engine, enemy)
 
         val stateRelay = engine.state.objectives.first()
-        assertTrue("le relais a été saboté via interact", stateRelay.hp < stateRelay.maxHp)
-        assertEquals(12 - 5, stateRelay.hp)
+        assertEquals("le relais adjacent reste intact", 12, stateRelay.hp)
+        assertFalse("aucun sabotage n'est journalisé", engine.state.log.any { it.contains("sabote") })
         assertEquals(0, enemy.ap)
         assertFalse("aucun tir sur un joueur caché", enemy.shootUsed)
     }
@@ -381,6 +459,110 @@ class EnemyAiTest {
         assertTrue(shotLogLine(engine, enemy.name, player.name))
         assertEquals("le relais reste intact", 12, engine.state.objectives.first().hp)
         assertEquals(0, enemy.ap)
+    }
+
+    @Test
+    fun sabotageColossusDoesNotGrenadeCenterWithinRelayRadius() {
+        val w = 14
+        val h = 8
+        val tiles = openTiles(w, h)
+        val relayPos = Pos(5, 4)
+        val relay = Objective(
+            id = 0, kind = ObjectiveKind.RELAY, x = relayPos.x, y = relayPos.y,
+            name = "Relais 1", hp = 12, maxHp = 12
+        )
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(Pos(4, 4), Pos(5, 5)),
+            enemies = listOf(EnemySpawn(EnemyArchetype.COLOSSUS, Pos(8, 4))),
+            objective = ObjectiveType.SABOTAGE,
+            objectives = listOf(relay)
+        )
+        val engine = BattleEngine.create(
+            m,
+            squad(UnitClass.ASSAULT, UnitClass.ASSAULT),
+            seed = 64L
+        )
+        engine.endPlayerTurn()
+        val colossus = engine.livingUnits(Team.ENEMY).single()
+
+        EnemyAi.takeAction(engine, colossus)
+
+        assertEquals(
+            "aucune grenade près du relais, log=${engine.state.log}",
+            1,
+            colossus.abilityCharges
+        )
+        assertFalse(engine.state.log.any { it.contains("grenade") })
+        assertEquals("le relais reste intact", 12, engine.state.objectives.single().hp)
+    }
+
+    @Test
+    fun sabotageColossusGrenadeAvoidsBarrelBlastNearRelay() {
+        val w = 14
+        val h = 8
+        val tiles = openTiles(w, h)
+        val barrelPos = Pos(3, 4)
+        tiles.put(w, barrelPos.x, barrelPos.y, Tile(TileType.EXPLOSIVE, 2, 2))
+        val relayPos = Pos(5, 4)
+        val relay = Objective(
+            id = 0, kind = ObjectiveKind.RELAY, x = relayPos.x, y = relayPos.y,
+            name = "Relais 1", hp = 12, maxHp = 12
+        )
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(Pos(3, 4), Pos(3, 5)),
+            enemies = listOf(EnemySpawn(EnemyArchetype.COLOSSUS, Pos(8, 4))),
+            objective = ObjectiveType.SABOTAGE,
+            objectives = listOf(relay)
+        )
+        val engine = BattleEngine.create(
+            m,
+            squad(UnitClass.ASSAULT, UnitClass.ASSAULT),
+            seed = 65L
+        )
+        engine.endPlayerTurn()
+        val colossus = engine.livingUnits(Team.ENEMY).single()
+
+        EnemyAi.takeAction(engine, colossus)
+
+        assertEquals("aucune grenade dans le souffle du baril", 1, colossus.abilityCharges)
+        assertFalse(engine.state.log.any { it.contains("grenade") })
+        assertEquals("le relais reste intact", 12, engine.state.objectives.single().hp)
+        assertEquals(TileType.EXPLOSIVE, engine.state.map.get(barrelPos).type)
+        assertEquals(2, engine.state.map.get(barrelPos).hp)
+    }
+
+    @Test
+    fun sabotageColossusDoesNotTriggerBarrelChainTowardRelay() {
+        val w = 16
+        val h = 8
+        val tiles = openTiles(w, h)
+        // Chaîne : grenade en (7,4) -> baril A (6,4) -> baril B (4,4) -> relais (3,4), hors du rayon direct.
+        tiles.put(w, 6, 4, Tile(TileType.EXPLOSIVE, 4, 4))
+        tiles.put(w, 4, 4, Tile(TileType.EXPLOSIVE, 3, 3))
+        val relay = Objective(
+            id = 0, kind = ObjectiveKind.RELAY, x = 3, y = 4,
+            name = "Relais 1", hp = 12, maxHp = 12
+        )
+        val m = mission(
+            w, h, tiles,
+            playerSpawns = listOf(Pos(7, 4), Pos(7, 5)),
+            enemies = listOf(EnemySpawn(EnemyArchetype.COLOSSUS, Pos(12, 4))),
+            objective = ObjectiveType.SABOTAGE,
+            objectives = listOf(relay)
+        )
+        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT, UnitClass.ASSAULT), seed = 66L)
+        engine.endPlayerTurn()
+        val colossus = engine.livingUnits(Team.ENEMY).single()
+
+        EnemyAi.takeAction(engine, colossus)
+
+        val relayAfter = engine.state.objectives.single()
+        assertEquals("le relais ne doit jamais être endommagé par la chaîne de barils", 12, relayAfter.hp)
+        assertFalse("le relais reste actif", relayAfter.destroyed)
+        assertEquals("aucun baril n'a explosé", TileType.EXPLOSIVE, engine.state.map.get(Pos(6, 4)).type)
+        assertEquals(TileType.EXPLOSIVE, engine.state.map.get(Pos(4, 4)).type)
     }
 
     @Test
@@ -574,7 +756,12 @@ class EnemyAiTest {
             playerSpawns = listOf(p1, p2),
             enemies = listOf(EnemySpawn(EnemyArchetype.HUMAN_COMMANDER, enemyPos))
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT, UnitClass.MARKSMAN), seed = 51L)
+        val engine = BattleEngine.create(
+            m,
+            squad(UnitClass.ASSAULT, UnitClass.MARKSMAN),
+            seed = 51L,
+            doctrine = SquadBonuses(grenadeRadiusBonus = 3, grenadeDamageBonus = 5)
+        )
         engine.endPlayerTurn()
         val commander = engine.livingUnits(Team.ENEMY).single()
         assertEquals(1, commander.abilityCharges)
@@ -586,7 +773,11 @@ class EnemyAiTest {
         assertEquals(0, commander.ap)
         assertTrue("la grenade a été lancée", engine.state.log.any { it.contains("grenade") })
         for (p in players) {
-            assertTrue("le joueur groupé est touché par la grenade", p.hp < p.maxHp)
+            assertEquals(
+                "le joueur groupé subit 4 dégâts sans bonus de doctrine",
+                p.maxHp - 4,
+                p.hp
+            )
         }
     }
 
