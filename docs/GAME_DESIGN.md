@@ -99,9 +99,9 @@ Les 12 classes jouables se répartissent en quatre rôles, avec une capacité ac
 
 | Rôle | Arche humaine | Essaim du Voile | Légion Cendrée | Capacité | Effet |
 |---|---|---|---|---|---|
-| Pression et zone | Assaut | Ravageur | Briseur | Grenade frag | Portée 5, rayon 2, 4 dégâts, détruit le décor, pas de ligne de vue requise, chaîne les barils |
-| Dégâts à distance | Tireur | Cracheur | Longue-vue | Visée stable | +25 au prochain tir |
-| Soutien | Technicien | Tisseur | Sapeur | Nano-réparation | Soigne un allié à portée (5 de base, améliorable par la technologie de soin de la faction) |
+| Pression et zone | Assaut | Ravageur | Briseur | Grenade frag | Portée 5 ; rayon 1 (3×3), ou 2 (5×5) après recherche ; 4 dégâts + bonus de doctrine, armure −1 ; touche toutes les unités vivantes sauf le lanceur, alliés compris ; détruit le décor et endommage les relais, sans ligne de vue |
+| Dégâts à distance | Tireur | Cracheur | Longue-vue | Visée stable | +25 au prochain tir, y compris sur un relais ; bonus consommé après le tir |
+| Soutien | Technicien | Tisseur | Sapeur | Nano-réparation | Soigne un allié blessé à portée 6, avec le bonus de doctrine ; refus sans charge ni PA si l'allié est déjà au maximum de ses PV |
 | Mobilité et repérage | Éclaireur | Traqueur | Pillard | Marquage | Cible marquée pendant 2 tours : +20 au tir (+8 avec la technologie de ciblage de la faction) |
 
 Profils de stats (PV / armure / visée / mobilité) :
@@ -152,12 +152,13 @@ Les classes à capacité de zone ou de soin (Assaut, Technicien, Ravageur, Tisse
 | Œil de l'Arche | Arche humaine | Sniper à railgun, fragile au contact |
 | Ombre de l'Arche | Arche humaine | Furtive, se cache quand elle est blessée, cible les unités isolées |
 | Goliath de l'Arche | Arche humaine | Commandant boss (25 PV, armure 2), canon à impulsion et grenade frag |
+| Seigneur des Cendres | Légion Cendrée | Commandant boss (26 PV, armure 2), mortier de braise (portée 9) et grenade frag |
 
 Règles de composition :
 
 - `MissionGenerator` ne mélange jamais les archétypes de factions différentes et ne sélectionne jamais la faction du joueur comme adversaire.
-- Le Colosse du Voile (Essaim) est le boss de la campagne humaine ; le Goliath de l'Arche (Arche humaine) est le boss des campagnes Essaim et Légion. Les deux sont plafonnés à un exemplaire par mission, ne reçoivent jamais les bonus d'élite et disposent d'une grenade frag.
-- Le Colosse apparaît si l'effectif atteint 8, en mission de campagne à partir de l'index 6 ou en densité élevée. Le Goliath apparaît si l'effectif atteint 7, en campagne à partir de l'index 5 ou en densité élevée.
+- Chaque faction possède un boss dédié : Colosse du Voile (Essaim), Goliath de l'Arche (Arche humaine) et Seigneur des Cendres (Légion). Le helper partagé `isBoss` les identifie pour le catalogue, la génération, l'IA et le rendu. Tous trois sont plafonnés à un exemplaire par mission, ne reçoivent jamais les bonus d'élite et disposent d'une grenade frag.
+- Le Colosse apparaît si l'effectif atteint 8, en mission de campagne à partir de l'index 6 ou en densité élevée. Le Goliath apparaît si l'effectif atteint 7, en campagne à partir de l'index 5 ou en densité élevée. Le Seigneur des Cendres apparaît dès 7 hostiles, en campagne comme en escarmouche.
 - Les Spectres et les Ombres de l'Arche sont les seules unités camouflées à l'apparition ; leur camouflage est géré par les mêmes règles.
 - Les élites restent plafonnées à 25 % des hostiles, avec un taux plus élevé en Cauchemar qu'en Vétéran.
 
@@ -181,7 +182,7 @@ Pour chaque hostile, l'IA :
 
 - Les unités blessées sous 35 % de PV cherchent la posture accroupie.
 - Les tireurs avec une bonne couverture et aucun tir utile passent en Overwatch.
-- Le Colosse du Voile et le Goliath de l'Arche ciblent les groupes avec leur grenade frag en utilisant le rayon réel de l'explosion.
+- Les trois boss ciblent les groupes avec leur grenade frag en utilisant le rayon réel de l'explosion, mais excluent toute zone qui toucherait un allié.
 - Les Spectres et les Ombres de l'Arche blessés se cachent pour sortir du ciblage à distance.
 - Le ciblage valorise les rôles de soutien et de désignation (Technicien, Tisseur, Sapeur, Éclaireur, Traqueur, Pillard) pour désorganiser les escouades adverses.
 - Les ennemis proches d'un relais le sabotent ; ils ne perdent pas leur tour à tenter de pirater un terminal d'extraction.
@@ -274,7 +275,7 @@ Le générateur est un élément de game design à part entière : il empêche l
 - Objectifs côté adverse (relais et terminaux à partir de 60 % de la largeur).
 - Zone d'extraction 3×3.
 - Décor varié par biome, couverts destructibles et barils explosifs.
-- Contraintes d'archétype : maximum un Colosse du Voile ou un Goliath de l'Arche, boss jamais promus élites, Spectres et Ombres de l'Arche cachés uniquement quand prévu, aucun mélange de factions ennemies.
+- Contraintes d'archétype : maximum un boss propre à la faction (Colosse du Voile, Goliath de l'Arche ou Seigneur des Cendres), boss jamais promus élites, Spectres et Ombres de l'Arche cachés uniquement quand prévu, aucun mélange de factions ennemies.
 - Difficulté, densité, faction et taille d'escouade modulent le nombre et la composition des hostiles, dans la limite de 14 ennemis.
 - Déterminisme complet : même requête, même mission ; graine différente, mission différente.
 
@@ -321,8 +322,8 @@ Le jeu ne suppose aucune connaissance préalable de XCOM. Trois niveaux d'explic
 
 L'équilibrage s'appuie sur trois garde-fous :
 
-1. **Tests unitaires** : chaque constante et règle critique est vérifiée (couverture, bornes, portée, camouflage, explosions, XP, coûts, arbres technologiques, doctrines, recrutement et compositions par faction). La suite compte 132 tests `:core` et 13 tests `:app`.
+1. **Tests unitaires** : chaque constante et règle critique est vérifiée (couverture, bornes, portée, camouflage, explosions, XP, coûts, arbres technologiques, doctrines, recrutement et compositions par faction). La suite compte 154 tests `:core`, dont 5 tests d'intégration, et 16 tests `:app`.
 2. **Tests d'intégration** : parcours complet des 8 missions de l'Arche, des 8 missions de l'Essaim du Voile et des 8 missions de la Légion Cendrée avec génération et IA réelles, pour détecter tout blocage de progression ou incohérence de faction.
-3. **Tests de mutation** : 13 régressions volontaires (couvert, visée, camouflage, grenade, explosion, bornes, XP, recrutement, caserne, coût du QG, plafond ennemi, doctrine de faction, recrutement par faction) doivent toutes être détectées par la suite. Un mutant survivant fait échouer la CI.
+3. **Tests de mutation** : 32 régressions volontaires (couvert, visée, camouflage, friendly fire, crédit des éliminations, file de tirs, nano-réparation, grenade, explosion, bornes, XP, recrutement, caserne, coût du QG, plafond ennemi, boss, doctrine de faction, recrutement par faction et exclusion des alliés par l'IA) doivent toutes être détectées par la suite. Un mutant survivant fait échouer la CI.
 
 Les ajustements futurs devront passer ces tests ou les mettre à jour de manière explicite, afin d'éviter les régressions silencieuses.
