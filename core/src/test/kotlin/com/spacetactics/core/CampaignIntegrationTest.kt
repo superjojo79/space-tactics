@@ -1,6 +1,6 @@
 package com.spacetactics.core
 
-import com.spacetactics.core.battle.BattleEngine
+import com.spacetactics.core.ai.EnemyAi
 import com.spacetactics.core.campaign.BaseModule
 import com.spacetactics.core.campaign.CampaignContent
 import com.spacetactics.core.campaign.CampaignEngine
@@ -55,7 +55,7 @@ class CampaignIntegrationTest {
             assertTrue("Escouade vide pour ${def!!.title}", squad.isNotEmpty())
             assertEquals(def.baseEnemyCount, mission.enemySpawns.size)
 
-            val battle = BattleEngine.create(mission, squad, campaign.doctrine())
+            val battle = EnemyAi.createEngine(mission, squad, campaign.doctrine())
             assertEquals(Phase.PLAYER, battle.state.phase)
             assertEquals(squad.size, battle.livingUnits(Team.PLAYER).size)
             assertEquals(mission.enemySpawns.size, battle.livingUnits(Team.ENEMY).size)
@@ -106,7 +106,7 @@ class CampaignIntegrationTest {
                 assertTrue(squad.all { it.cls in UnitCatalog.classesFor(faction) })
                 assertEquals(def.baseEnemyCount, mission.enemySpawns.size)
 
-                val battle = BattleEngine.create(mission, squad, campaign.doctrine())
+                val battle = EnemyAi.createEngine(mission, squad, campaign.doctrine())
                 assertEquals(Phase.PLAYER, battle.state.phase)
                 repeat(2) {
                     if (battle.state.phase == Phase.PLAYER) {
@@ -172,7 +172,7 @@ class CampaignIntegrationTest {
         assertTrue(campaign.state.researched.contains(ResearchCatalog.BALLISTICS))
 
         val mission = MissionGenerator.generate(campaign.missionRequest()!!)
-        val battle = BattleEngine.create(mission, campaign.buildSquad(), campaign.doctrine())
+        val battle = EnemyAi.createEngine(mission, campaign.buildSquad(), campaign.doctrine())
         val operator = battle.livingUnits(Team.PLAYER).first()
         val baseline = UnitCatalog.playerUnit(
             operator.cls!!, 1, operator.name, level = 1,
@@ -212,7 +212,7 @@ class CampaignIntegrationTest {
 
         val f1 = UnitCatalog.playerUnit(UnitClass.ASSAULT, 1, "Test")
         val squad = listOf(f1, f1.copy(id = 2), f1.copy(id = 3))
-        val battle = BattleEngine.create(a, squad, SquadBonuses())
+        val battle = EnemyAi.createEngine(a, squad, SquadBonuses())
         assertEquals(3, battle.livingUnits(Team.PLAYER).size)
         assertTrue(battle.state.objectives.isNotEmpty())
         assertFalse(battle.state.phase == Phase.ENEMY)

@@ -221,6 +221,14 @@ data class SquadBonuses(
     val rewardMultiplier: Double = 1.0
 )
 
+/**
+ * Unité de combat mutable, possédée par l'état de bataille.
+ *
+ * Les champs `var` (position, PV, PA, postures, [kills], ...) sont mutés en place par les
+ * méthodes de `BattleEngine` : une référence conservée vers une unité de `BattleState.units`
+ * voit donc toujours l'état courant, sans copie ni remplacement dans la liste. Les champs
+ * `val` décrivent l'identité et les statistiques de base, fixes pendant la bataille.
+ */
 data class Unit(
     val id: Int,
     val name: String,
@@ -249,7 +257,7 @@ data class Unit(
     var shootUsed: Boolean = false,
     var acted: Boolean = false,
     val level: Int = 1,
-    val kills: Int = 0,
+    var kills: Int = 0,
     val rosterId: Long? = null,
     val elite: Boolean = false,
     val weaponTier: Int = 1,
@@ -264,13 +272,20 @@ data class Unit(
     fun moveTo(target: Pos) { x = target.x; y = target.y }
 }
 
+/**
+ * Objectif de mission (relais, terminal) mutable, possédé par l'état de bataille.
+ *
+ * [hp], [maxHp], [destroyed] et [hacked] sont mutés en place par `BattleEngine` :
+ * la référence présente dans `BattleState.objectives` reste la source de vérité pour
+ * les appelants.
+ */
 data class Objective(
     val id: Int,
     val kind: ObjectiveKind,
     val x: Int,
     val y: Int,
     val name: String,
-    val hp: Int = 0,
+    var hp: Int = 0,
     val maxHp: Int = 0,
     var destroyed: Boolean = false,
     var hacked: Boolean = false

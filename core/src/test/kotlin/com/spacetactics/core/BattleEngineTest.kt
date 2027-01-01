@@ -1,9 +1,12 @@
 package com.spacetactics.core
 
+import com.spacetactics.core.ai.EnemyAi
 import com.spacetactics.core.battle.BattleEngine
 import com.spacetactics.core.battle.BattleState
+import com.spacetactics.core.battle.EnemyActionProvider
 import com.spacetactics.core.battle.MovePlan
 import com.spacetactics.core.model.AbilityType
+import com.spacetactics.core.model.ActionResult
 import com.spacetactics.core.model.Biome
 import com.spacetactics.core.model.EnemyArchetype
 import com.spacetactics.core.model.EnemySpawn
@@ -163,7 +166,8 @@ class BattleEngineTest {
         seed: Long = 7L,
         doctrine: SquadBonuses = SquadBonuses(),
         phase: Phase = Phase.PLAYER,
-        round: Int = 1
+        round: Int = 1,
+        enemyActions: EnemyActionProvider? = EnemyAi
     ): BattleEngine {
         val mission = testMission(
             map = map,
@@ -188,7 +192,8 @@ class BattleEngineTest {
                 seed = seed,
                 log = mutableListOf(),
                 resultReason = ""
-            )
+            ),
+            enemyActions = enemyActions
         )
     }
 
@@ -1378,7 +1383,7 @@ class BattleEngineTest {
         assertEquals(before, snapshot(e))
 
         // Relais déjà détruit.
-        e.state.objectives[0] = e.state.objectives[0].copy(destroyed = true)
+        e.state.objectives[0].destroyed = true
         val afterDestroyed = snapshot(e)
         assertFalse(e.shootObjective(1, 50).success)
         assertEquals(afterDestroyed, snapshot(e))
@@ -1959,7 +1964,7 @@ class BattleEngineTest {
         assertEquals(before, snapshot(e))
         assertFalse(e.interact(99).success)
         // Relais déjà détruit : plus d'interaction possible.
-        e.state.objectives[0] = e.state.objectives[0].copy(destroyed = true)
+        e.state.objectives[0].destroyed = true
         e.unit(1)!!.x = 2
         val after = snapshot(e)
         assertFalse(e.interact(1).success)
@@ -2397,6 +2402,98 @@ class BattleEngineTest {
     }
 
     // ---------------------------------------------------------------------------------------------
+    // Mutabilité en place et injection du fournisseur d'actions ennemies (#20)
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `une reference conservee voit les kills credites en place`() {
+        val player = mkUnit(
+            1, Team.PLAYER, 1, 1, aim = 90, weapon = wpn(dmg = 10, range = 10),
+            cls = UnitClass.ASSAULT, rosterId = 11L
+        )
+        val enemy = mkUnit(2, Team.ENEMY, 4, 1, hp = 1, maxHp = 1)
+        val hitSeed = findSeed { s ->
+            val e = engine(listOf(player.copy(), enemy.copy()), seed = s)
+            e.shoot(1, 2).success && !e.unit(2)!!.alive
+        }
+        val e = engine(listOf(player.copy(), enemy.copy()), seed = hitSeed)
+        val playerRef = e.unit(1)!!
+        val enemyRef = e.unit(2)!!
+        assertEquals(0, playerRef.kills)
+
+        assertTrue(e.shoot(1, 2).success)
+
+        // Pas de copie/remplacement : la référence initiale reste la source de vérité.
+        assertSame(playerRef, e.unit(1))
+        assertSame(enemyRef, e.unit(2))
+        assertFalse(enemyRef.alive)
+        assertEquals(1, playerRef.kills)
+        assertEquals(1, e.reports().single().kills)
+    }
+
+    @Test
+    fun `une reference conservee voit les pv et la destruction d un objectif`() {
+        val r = relay(id = 50, x = 2, y = 1, hp = 10)
+        val e = engine(
+            listOf(mkUnit(1, Team.PLAYER, 1, 1, ap = 2)),
+            objective = ObjectiveType.SABOTAGE,
+            objectives = listOf(r)
+        )
+        val relayRef = e.state.objectives.first()
+
+        assertTrue(e.interact(1).success)
+        assertSame(relayRef, e.state.objectives.first())
+        assertEquals(5, relayRef.hp)
+        assertFalse(relayRef.destroyed)
+
+        e.unit(1)!!.ap = 2
+        e.unit(1)!!.acted = false
+        assertTrue(e.interact(1).success)
+        assertSame(relayRef, e.state.objectives.first())
+        assertEquals(0, relayRef.hp)
+        assertTrue(relayRef.destroyed)
+        assertEquals(Phase.VICTORY, e.state.phase)
+    }
+
+    @Test
+    fun `un fournisseur d actions ennemies injecte pilote le tour ennemi`() {
+        var calls = 0
+        val provider = EnemyActionProvider { engine, unit ->
+            calls += 1
+            engine.endUnitTurn(unit.id)
+            ActionResult.ok("Action factice ${unit.id}")
+        }
+        val player = mkUnit(1, Team.PLAYER, 1, 1, ap = 0, acted = true)
+        val enemy = mkUnit(2, Team.ENEMY, 8, 1, ap = 2, acted = false)
+        val e = engine(listOf(player, enemy), phase = Phase.ENEMY, enemyActions = provider)
+
+        val result = e.runNextEnemyAction()
+
+        assertNotNull(result)
+        assertTrue(result!!.success)
+        assertEquals("Action factice 2", result.message)
+        assertEquals(1, calls)
+        assertTrue(e.unit(2)!!.acted)
+        assertEquals(0, e.unit(2)!!.ap)
+        // Dernier hostile joué : le tour ennemi se clôt et revient aux joueurs.
+        assertEquals(Phase.PLAYER, e.state.phase)
+        assertEquals(2, e.state.round)
+    }
+
+    @Test
+    fun `sans fournisseur le tour ennemi reste inerte sans exception`() {
+        val player = mkUnit(1, Team.PLAYER, 1, 1, ap = 0, acted = true)
+        val enemy = mkUnit(2, Team.ENEMY, 8, 1, ap = 2, acted = false)
+        val e = engine(listOf(player, enemy), phase = Phase.ENEMY, enemyActions = null)
+        val before = snapshot(e)
+
+        assertNull(e.runNextEnemyAction())
+        assertEquals(before, snapshot(e))
+        assertTrue(e.resolveEnemyTurn().isEmpty())
+        assertEquals(before, snapshot(e))
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // Déterminisme
     // ---------------------------------------------------------------------------------------------
 
@@ -2417,7 +2514,7 @@ class BattleEngineTest {
                 UnitCatalog.playerUnit(UnitClass.ASSAULT, 1, "Kira"),
                 UnitCatalog.playerUnit(UnitClass.MARKSMAN, 2, "Viktor")
             )
-            return BattleEngine.create(mission, squad)
+            return BattleEngine.create(mission, squad, enemyActions = EnemyAi)
         }
 
         fun play(e: BattleEngine) {
@@ -2538,7 +2635,7 @@ class BattleEngineTest {
             log = reference.state.log.toMutableList()
         )
 
-        val restored = BattleEngine(savedState, savedRng)
+        val restored = BattleEngine(savedState, savedRng, enemyActions = EnemyAi)
         assertEquals(savedRng, restored.rngState())
         // Sans état de RNG restauré, un moteur recréé depuis la seed retombe au début.
         val naive = BattleEngine(savedState.copy(
@@ -2546,7 +2643,7 @@ class BattleEngineTest {
             units = savedState.units.map { it.copy() }.toMutableList(),
             objectives = savedState.objectives.map { it.copy() }.toMutableList(),
             log = savedState.log.toMutableList()
-        ))
+        ), enemyActions = EnemyAi)
         assertEquals(initialRng, naive.rngState())
 
         // La suite (tir du second opérateur, fin de tour, actions ennemies) reste identique.

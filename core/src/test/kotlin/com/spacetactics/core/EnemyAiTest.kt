@@ -114,7 +114,7 @@ class EnemyAiTest {
             playerSpawns = listOf(playerPos),
             enemies = listOf(EnemySpawn(EnemyArchetype.VOID_TROOPER, enemyPos))
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 7L)
+        val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT), seed = 7L)
         engine.endPlayerTurn()
         assertEquals(Phase.ENEMY, engine.state.phase)
         val enemy = engine.livingUnits(Team.ENEMY).single()
@@ -146,7 +146,7 @@ class EnemyAiTest {
                 enemies = listOf(EnemySpawn(EnemyArchetype.VOID_TROOPER, enemyPos)),
                 seed = seed
             )
-            val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT, UnitClass.ASSAULT), seed = seed)
+            val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT, UnitClass.ASSAULT), seed = seed)
             engine.endPlayerTurn()
             val enemy = engine.livingUnits(Team.ENEMY).single()
             val players = engine.livingUnits(Team.PLAYER)
@@ -188,7 +188,7 @@ class EnemyAiTest {
             playerSpawns = listOf(playerPos),
             enemies = listOf(EnemySpawn(EnemyArchetype.LEGION_SNIPER, enemyPos))
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 11L)
+        val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT), seed = 11L)
         engine.endPlayerTurn()
         val enemy = engine.livingUnits(Team.ENEMY).single()
         val player = engine.livingUnits(Team.PLAYER).single()
@@ -221,7 +221,7 @@ class EnemyAiTest {
             playerSpawns = listOf(playerPos),
             enemies = listOf(EnemySpawn(EnemyArchetype.LARVA, enemyPos))
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 21L)
+        val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT), seed = 21L)
         engine.endPlayerTurn()
         val enemy = engine.livingUnits(Team.ENEMY).single()
         val player = engine.livingUnits(Team.PLAYER).single()
@@ -250,7 +250,7 @@ class EnemyAiTest {
             playerSpawns = listOf(playerPos),
             enemies = listOf(EnemySpawn(EnemyArchetype.VOID_TROOPER, enemyPos))
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 31L)
+        val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT), seed = 31L)
         engine.endPlayerTurn()
         val enemy = engine.livingUnits(Team.ENEMY).single()
         val player = engine.livingUnits(Team.PLAYER).single()
@@ -276,7 +276,7 @@ class EnemyAiTest {
             playerSpawns = listOf(playerPos),
             enemies = listOf(EnemySpawn(EnemyArchetype.VOID_TROOPER, enemyPos))
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 32L)
+        val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT), seed = 32L)
         engine.endPlayerTurn()
         val enemy = engine.livingUnits(Team.ENEMY).single()
         val player = engine.livingUnits(Team.PLAYER).single()
@@ -305,7 +305,7 @@ class EnemyAiTest {
             playerSpawns = listOf(p1, p2),
             enemies = listOf(EnemySpawn(EnemyArchetype.COLOSSUS, enemyPos))
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT, UnitClass.ASSAULT), seed = 51L)
+        val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT, UnitClass.ASSAULT), seed = 51L)
         engine.endPlayerTurn()
         val colossus = engine.livingUnits(Team.ENEMY).single()
         assertEquals(1, colossus.abilityCharges)
@@ -333,7 +333,7 @@ class EnemyAiTest {
             playerSpawns = listOf(p1, p2),
             enemies = listOf(EnemySpawn(EnemyArchetype.CINDER_COMMANDER, Pos(7, 4)))
         )
-        val engine = BattleEngine.create(
+        val engine = EnemyAi.createEngine(
             m,
             squad(UnitClass.ASSAULT, UnitClass.ASSAULT),
             seed = 51L,
@@ -367,7 +367,7 @@ class EnemyAiTest {
                 EnemySpawn(EnemyArchetype.LEGION_MERC, allyPos)
             )
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT, UnitClass.ASSAULT), seed = 51L)
+        val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT, UnitClass.ASSAULT), seed = 51L)
         engine.endPlayerTurn()
         val commander = engine.livingUnits(Team.ENEMY).single { it.archetype == EnemyArchetype.CINDER_COMMANDER }
         val ally = engine.livingUnits(Team.ENEMY).single { it.archetype == EnemyArchetype.LEGION_MERC }
@@ -394,7 +394,7 @@ class EnemyAiTest {
             playerSpawns = listOf(p1, p2, far),
             enemies = listOf(EnemySpawn(EnemyArchetype.COLOSSUS, enemyPos))
         )
-        val engine = BattleEngine.create(
+        val engine = EnemyAi.createEngine(
             m,
             squad(UnitClass.ASSAULT, UnitClass.ASSAULT, UnitClass.MARKSMAN),
             seed = 51L,
@@ -431,7 +431,7 @@ class EnemyAiTest {
             playerSpawns = listOf(Pos(4, 4), Pos(4, 5), Pos(8, 4)),
             enemies = listOf(EnemySpawn(EnemyArchetype.COLOSSUS, Pos(6, 4)))
         )
-        val engine = BattleEngine.create(
+        val engine = EnemyAi.createEngine(
             m,
             squad(UnitClass.ASSAULT, UnitClass.ASSAULT, UnitClass.MARKSMAN),
             seed = 52L,
@@ -476,7 +476,7 @@ class EnemyAiTest {
             objective = ObjectiveType.SABOTAGE,
             objectives = listOf(relay)
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 61L)
+        val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT), seed = 61L)
         engine.endPlayerTurn()
         val enemy = engine.livingUnits(Team.ENEMY).single()
         val player = engine.livingUnits(Team.PLAYER).single()
@@ -507,7 +507,7 @@ class EnemyAiTest {
             objective = ObjectiveType.SABOTAGE,
             objectives = listOf(relay)
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 62L)
+        val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT), seed = 62L)
         engine.endPlayerTurn()
         val enemy = engine.livingUnits(Team.ENEMY).single()
         val player = engine.livingUnits(Team.PLAYER).single()
@@ -537,7 +537,7 @@ class EnemyAiTest {
             objective = ObjectiveType.SABOTAGE,
             objectives = listOf(relay)
         )
-        val engine = BattleEngine.create(
+        val engine = EnemyAi.createEngine(
             m,
             squad(UnitClass.ASSAULT, UnitClass.ASSAULT),
             seed = 64L
@@ -575,7 +575,7 @@ class EnemyAiTest {
             objective = ObjectiveType.SABOTAGE,
             objectives = listOf(relay)
         )
-        val engine = BattleEngine.create(
+        val engine = EnemyAi.createEngine(
             m,
             squad(UnitClass.ASSAULT, UnitClass.ASSAULT),
             seed = 65L
@@ -611,7 +611,7 @@ class EnemyAiTest {
             objective = ObjectiveType.SABOTAGE,
             objectives = listOf(relay)
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT, UnitClass.ASSAULT), seed = 66L)
+        val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT, UnitClass.ASSAULT), seed = 66L)
         engine.endPlayerTurn()
         val colossus = engine.livingUnits(Team.ENEMY).single()
 
@@ -641,7 +641,7 @@ class EnemyAiTest {
             objectives = listOf(terminal),
             extractionZone = zone
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 63L)
+        val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT), seed = 63L)
         engine.endPlayerTurn()
         val enemy = engine.livingUnits(Team.ENEMY).single()
         val player = engine.livingUnits(Team.PLAYER).single()
@@ -672,7 +672,7 @@ class EnemyAiTest {
             playerSpawns = listOf(Pos(2, 6)),
             enemies = listOf(EnemySpawn(EnemyArchetype.SPECTER, Pos(13, 6), hidden = true))
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 71L)
+        val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT), seed = 71L)
         engine.endPlayerTurn()
         val enemy = engine.livingUnits(Team.ENEMY).single()
         val player = engine.livingUnits(Team.PLAYER).single()
@@ -707,7 +707,7 @@ class EnemyAiTest {
                 EnemySpawn(EnemyArchetype.SPECTER, Pos(4, 6), hidden = true)
             )
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT, UnitClass.MARKSMAN), seed = 81L)
+        val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT, UnitClass.MARKSMAN), seed = 81L)
         engine.endPlayerTurn()
         val first = engine.nextEnemy()!!
         val result = EnemyAi.takeAction(engine, first)
@@ -749,7 +749,7 @@ class EnemyAiTest {
                 UnitCatalog.playerUnit(UnitClass.TECHNICIAN, 3, "Op3"),
                 UnitCatalog.playerUnit(UnitClass.SCOUT, 4, "Op4")
             )
-            val engine = BattleEngine.create(generated, squadUnits)
+            val engine = EnemyAi.createEngine(generated, squadUnits)
             assertEquals(Phase.PLAYER, engine.state.phase)
             engine.endPlayerTurn()
             val enemyCount = engine.livingUnits(Team.ENEMY).size
@@ -782,7 +782,7 @@ class EnemyAiTest {
             playerSpawns = listOf(playerPos),
             enemies = listOf(EnemySpawn(EnemyArchetype.LEGION_SNIPER, enemyPos))
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 91L)
+        val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT), seed = 91L)
         engine.endPlayerTurn()
         val enemy = engine.livingUnits(Team.ENEMY).single()
 
@@ -815,7 +815,7 @@ class EnemyAiTest {
             playerSpawns = listOf(p1, p2),
             enemies = listOf(EnemySpawn(EnemyArchetype.HUMAN_COMMANDER, enemyPos))
         )
-        val engine = BattleEngine.create(
+        val engine = EnemyAi.createEngine(
             m,
             squad(UnitClass.ASSAULT, UnitClass.MARKSMAN),
             seed = 51L,
@@ -851,7 +851,7 @@ class EnemyAiTest {
             playerSpawns = listOf(Pos(2, 6)),
             enemies = listOf(EnemySpawn(EnemyArchetype.HUMAN_SPEC_OPS, Pos(13, 6), hidden = true))
         )
-        val engine = BattleEngine.create(m, squad(UnitClass.ASSAULT), seed = 71L)
+        val engine = EnemyAi.createEngine(m, squad(UnitClass.ASSAULT), seed = 71L)
         engine.endPlayerTurn()
         val enemy = engine.livingUnits(Team.ENEMY).single()
         val player = engine.livingUnits(Team.PLAYER).single()
@@ -895,7 +895,7 @@ class EnemyAiTest {
                 UnitCatalog.playerUnit(UnitClass.TECHNICIAN, 3, "Op3"),
                 UnitCatalog.playerUnit(UnitClass.SCOUT, 4, "Op4")
             )
-            val engine = BattleEngine.create(generated, squadUnits)
+            val engine = EnemyAi.createEngine(generated, squadUnits)
             engine.endPlayerTurn()
             val start = System.nanoTime()
             val results = engine.resolveEnemyTurn()

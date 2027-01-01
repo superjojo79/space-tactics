@@ -1,5 +1,6 @@
 package com.spacetactics.app.data
 
+import com.spacetactics.core.ai.EnemyAi
 import com.spacetactics.core.battle.BattleEngine
 import com.spacetactics.core.battle.BattleState
 import com.spacetactics.core.campaign.CampaignEngine
@@ -31,7 +32,7 @@ class BattleSaveCodecTest {
         campaign.newCampaign(20270101L, Difficulty.VETERAN, Faction.HUMAN_ARCHIVE)
         val request = campaign.missionRequest()!!
         val mission = MissionGenerator.generate(request)
-        return BattleEngine.create(mission, campaign.buildSquad(), campaign.doctrine())
+        return EnemyAi.createEngine(mission, campaign.buildSquad(), campaign.doctrine())
     }
 
     /** Fait avancer la bataille d'un tir pour obtenir un état et un RNG non triviaux. */
@@ -102,7 +103,7 @@ class BattleSaveCodecTest {
                 name = "Cap. Drakos Venn"
             )
         )
-        val engine = BattleEngine.create(mission, squad, com.spacetactics.core.model.SquadBonuses())
+        val engine = EnemyAi.createEngine(mission, squad, com.spacetactics.core.model.SquadBonuses())
         return BattleSave(
             kind = BattleKind.SKIRMISH,
             missionTitle = "Escarmouche · Survie",
@@ -171,7 +172,7 @@ class BattleSaveCodecTest {
     fun `restaurer le rng depuis la sauvegarde reproduit l etat et la suite`() {
         val save = campaignSave()
         val decoded = BattleSaveCodec.decode(BattleSaveCodec.encode(save))!!
-        val restored = BattleEngine(decoded.battleState, decoded.rngState)
+        val restored = BattleEngine(decoded.battleState, decoded.rngState, enemyActions = EnemyAi)
         assertEquals(save.rngState, restored.rngState())
         // Un moteur reconstruit sans l'état de RNG repart de la seed de bataille.
         val fresh = BattleEngine(
@@ -180,7 +181,8 @@ class BattleSaveCodecTest {
                 units = decoded.battleState.units.map { it.copy() }.toMutableList(),
                 objectives = decoded.battleState.objectives.map { it.copy() }.toMutableList(),
                 log = decoded.battleState.log.toMutableList()
-            )
+            ),
+            enemyActions = EnemyAi
         )
         assertTrue(fresh.rngState() != restored.rngState())
 
@@ -191,7 +193,8 @@ class BattleSaveCodecTest {
                 objectives = decoded.battleState.objectives.map { it.copy() }.toMutableList(),
                 log = decoded.battleState.log.toMutableList()
             ),
-            decoded.rngState
+            decoded.rngState,
+            enemyActions = EnemyAi
         )
         // Même action sur deux restaurations : même tirage, même état de RNG.
         restored.endPlayerTurn()

@@ -17,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import com.spacetactics.core.ai.EnemyAi
 import com.spacetactics.core.battle.BattleEngine
 import com.spacetactics.core.battle.BattleState
 import com.spacetactics.core.battle.ShotEvent
@@ -144,11 +145,12 @@ class BattleScreen(
     /**
      * Moteur de la bataille : créé depuis la mission et l'escouade, ou restauré tel quel
      * depuis un instantané persistant (état complet + position du générateur aléatoire).
+     * L'IA ennemie est injectée ici : le package `core.battle` ne dépend pas de `core.ai`.
      */
     val engine: BattleEngine = if (restoredState != null) {
-        BattleEngine(restoredState, restoredRngState)
+        BattleEngine(restoredState, restoredRngState, enemyActions = EnemyAi)
     } else {
-        BattleEngine.create(mission, squad, doctrine)
+        EnemyAi.createEngine(mission, squad, doctrine)
     }
     private val restored: Boolean = restoredState != null
     val root: FrameLayout = FrameLayout(activity)

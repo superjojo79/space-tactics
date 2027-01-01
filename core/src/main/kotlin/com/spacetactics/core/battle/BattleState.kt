@@ -14,6 +14,10 @@ import com.spacetactics.core.model.Unit
  *
  * [units] contient les opérateurs (team = PLAYER) puis les hostiles (team = ENEMY).
  * [objectives] contient des copies propres à la bataille (relais, terminaux).
+ *
+ * Les entités [units] et [objectives] sont mutables et possédées par cet état : le moteur
+ * les mute en place derrière ses méthodes, donc toute référence conservée par un appelant
+ * voit l'état courant (aucune mise à jour par copie/remplacement).
  */
 data class BattleState(
     val mission: GeneratedMission,
