@@ -790,43 +790,53 @@ class BattleEngine(val state: BattleState) {
     // Interaction et décor
     // ---------------------------------------------------------------------------------------------
 
+    /**
+     * Objectif que [unitId] peut actionner depuis sa case : un terminal non piraté adjacent,
+     * prioritaire sur un relais actif adjacent (une case ou moins, diagonales incluses).
+     * Retourne null si l'unité est absente ou hors de combat. Ne tient compte ni de la phase
+     * ni des PA : [interact] applique ces gardes. Sert de source unique de vérité à l'interface.
+     */
+    fun interactionTarget(unitId: Int): Objective? {
+        val unit = unit(unitId) ?: return null
+        if (!unit.alive) return null
+        val terminal = state.objectives.firstOrNull {
+            it.isTerminal && !it.hacked && it.pos.chebyshevTo(unit.pos) <= 1
+        }
+        if (terminal != null) return terminal
+        return state.objectives.firstOrNull {
+            it.isActiveRelay && it.pos.chebyshevTo(unit.pos) <= 1
+        }
+    }
+
     fun interact(unitId: Int): ActionResult {
         val unit = unit(unitId)
         actionBlockReason(unit)?.let { return ActionResult.ko(it) }
         unit!!
 
-        val terminal = state.objectives.firstOrNull {
-            it.isTerminal && !it.hacked && it.pos.chebyshevTo(unit.pos) <= 1
-        }
-        val relay = state.objectives.firstOrNull {
-            it.isActiveRelay && it.pos.chebyshevTo(unit.pos) <= 1
-        }
-        if (terminal == null && relay == null) {
-            return ActionResult.ko("Aucun terminal ou relais à portée d'interaction.")
-        }
+        val target = interactionTarget(unitId)
+            ?: return ActionResult.ko("Aucun terminal ou relais à portée d'interaction.")
 
         unit.ap = 0
         unit.acted = true
         unit.hidden = false
 
-        if (terminal != null) {
-            terminal.hacked = true
-            log("${unit.name} pirate le terminal ${terminal.name}.")
+        if (target.isTerminal) {
+            target.hacked = true
+            log("${unit.name} pirate le terminal ${target.name}.")
             updateOutcome()
-            return ActionResult.ok("Terminal ${terminal.name} piraté.")
+            return ActionResult.ok("Terminal ${target.name} piraté.")
         }
-        relay!!
-        val remaining = max(0, relay.hp - RELAY_INTERACT_DAMAGE)
-        updateObjectiveHp(relay, remaining)
+        val remaining = max(0, target.hp - RELAY_INTERACT_DAMAGE)
+        updateObjectiveHp(target, remaining)
         if (remaining <= 0) {
-            log("${unit.name} sabote le relais ${relay.name} : il est détruit.")
+            log("${unit.name} sabote le relais ${target.name} : il est détruit.")
         } else {
-            log("${unit.name} sabote le relais ${relay.name} ($RELAY_INTERACT_DAMAGE dégâts, $remaining/${relay.maxHp} PV).")
+            log("${unit.name} sabote le relais ${target.name} ($RELAY_INTERACT_DAMAGE dégâts, $remaining/${target.maxHp} PV).")
         }
         updateOutcome()
         return ActionResult.ok(
-            if (remaining <= 0) "Relais ${relay.name} détruit."
-            else "Relais ${relay.name} endommagé ($remaining/${relay.maxHp})."
+            if (remaining <= 0) "Relais ${target.name} détruit."
+            else "Relais ${target.name} endommagé ($remaining/${target.maxHp})."
         )
     }
 

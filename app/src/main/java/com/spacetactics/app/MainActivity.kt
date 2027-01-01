@@ -55,11 +55,17 @@ import com.spacetactics.core.model.Biome
 import com.spacetactics.core.model.Difficulty
 import com.spacetactics.core.model.EnemyDensity
 import com.spacetactics.core.model.Faction
+import com.spacetactics.core.model.GameMap
 import com.spacetactics.core.model.GeneratedMission
 import com.spacetactics.core.model.MapSize
 import com.spacetactics.core.model.MissionRequest
+import com.spacetactics.core.model.Objective
+import com.spacetactics.core.model.ObjectiveKind
 import com.spacetactics.core.model.ObjectiveType
+import com.spacetactics.core.model.Pos
 import com.spacetactics.core.model.SquadBonuses
+import com.spacetactics.core.model.Tile
+import com.spacetactics.core.model.TileType
 import com.spacetactics.core.model.UnitCatalog
 import com.spacetactics.core.model.UnitClass
 import java.util.Locale
@@ -134,6 +140,7 @@ class MainActivity : ComponentActivity() {
             }
         })
         showMainMenu()
+        maybeLaunchE2eScenario()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -1474,6 +1481,81 @@ class MainActivity : ComponentActivity() {
         showBattle(screen)
     }
 
+    // ---------------------------------------------------------------------
+    // Point d'entrée de test instrumenté (debug uniquement)
+    // ---------------------------------------------------------------------
+
+    /**
+     * Réservé aux tests E2E : un extra d'Intent [EXTRA_E2E_SCENARIO] = [E2E_SCENARIO_EXTRACTION]
+     * ouvre directement une bataille EXTRACTION déterministe et réduite, sans toucher au
+     * parcours normal (campagne, escarmouche). Ignoré si l'APK n'est pas débogable.
+     */
+    private fun maybeLaunchE2eScenario() {
+        if (!BuildConfig.DEBUG) return
+        if (intent?.getStringExtra(EXTRA_E2E_SCENARIO) != E2E_SCENARIO_EXTRACTION) return
+        launchExtractionE2eScenario()
+    }
+
+    /**
+     * Scénario E2E « extraction » : carte 8×6 entièrement praticable, aucun hostile.
+     * - Sgt. Rook (ASSAULT) en (2,2), adjacent au terminal (3,2) ;
+     * - Ombre 7 (SCOUT) en (1,1), adjacent au relais actif (0,2) ;
+     * - zone d'extraction en (1,3), (2,3), (3,3).
+     * Permet de pirater le terminal par appui sur la carte, saboter le relais via la tuile
+     * contextuelle, puis d'extraire les deux opérateurs en deux tours.
+     */
+    private fun launchExtractionE2eScenario() {
+        val width = 8
+        val height = 6
+        val map = GameMap(
+            width = width,
+            height = height,
+            tiles = MutableList(width * height) { Tile(TileType.FLOOR) },
+            biome = Biome.STATION,
+            seed = E2E_SEED
+        )
+        val request = MissionRequest(
+            seed = E2E_SEED,
+            biome = Biome.STATION,
+            objective = ObjectiveType.EXTRACTION,
+            difficulty = Difficulty.RECRUIT,
+            mapSize = MapSize.SMALL,
+            squadSize = 2,
+            enemyCount = 0,
+            density = EnemyDensity.LOW,
+            faction = Faction.HUMAN_ARCHIVE
+        )
+        val mission = GeneratedMission(
+            request = request,
+            map = map,
+            playerSpawns = listOf(Pos(2, 2), Pos(1, 1)),
+            enemySpawns = emptyList(),
+            objectives = listOf(
+                Objective(id = 60, kind = ObjectiveKind.TERMINAL, x = 3, y = 2, name = "Terminal E2E"),
+                Objective(id = 50, kind = ObjectiveKind.RELAY, x = 0, y = 2, name = "Relais E2E", hp = 10, maxHp = 10)
+            ),
+            extractionZone = listOf(Pos(1, 3), Pos(2, 3), Pos(3, 3)),
+            surviveRounds = 6,
+            title = "Extraction — scénario E2E",
+            briefing = ""
+        )
+        val squad = listOf(
+            UnitCatalog.playerUnit(UnitClass.ASSAULT, 1, "Sgt. Rook", level = 1, bonuses = SquadBonuses(), weaponTier = 1),
+            UnitCatalog.playerUnit(UnitClass.SCOUT, 2, "Ombre 7", level = 1, bonuses = SquadBonuses(), weaponTier = 1)
+        )
+        val screen = BattleScreen(
+            activity = this,
+            missionTitle = mission.title,
+            mission = mission,
+            squad = squad,
+            doctrine = SquadBonuses(),
+            onVictory = { showMainMenu() },
+            onDefeat = { showMainMenu() },
+            onAbandon = { showMainMenu() }
+        )
+        showBattle(screen)
+    }
+
     private fun showSkirmishReport(victory: Boolean, battle: BattleEngine) {
         val req = lastSkirmishRequest
         val root = LinearLayout(this).apply {
@@ -1547,4 +1629,11 @@ class MainActivity : ComponentActivity() {
 
     private fun formatReward(reward: Resources): String =
         "+${reward.credits} CR  ·  +${reward.alloys} AL  ·  +${reward.xenon} XE  ·  +${reward.science} SC"
+
+    companion object {
+        /** Extra d'Intent réservé aux tests instrumentés (voir [maybeLaunchE2eScenario]). */
+        const val EXTRA_E2E_SCENARIO = "e2e_scenario"
+        const val E2E_SCENARIO_EXTRACTION = "extraction"
+        private const val E2E_SEED = 4L
+    }
 }

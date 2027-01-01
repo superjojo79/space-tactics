@@ -52,7 +52,7 @@ val engine = BattleEngine.create(mission, squad, doctrine)
 
 - consultation : `unit`, `unitAt`, `livingUnits`, `reports`, `hitChance`, `hitChanceFrom`, `canShootAt`, `coverFor`, `hasLineOfSight`, `consumeLastShot` (dernier `ShotEvent` pour l'animation) ;
 - déplacement : `reachableTiles` (Dijkstra borné par le budget de PA et la mobilité), `moveUnit`, `endUnitTurn` ;
-- combat : `shoot`, `shootObjective`, `overwatch`, `hunker`, `hide`, `useAbility`, `interact` ;
+- combat : `shoot`, `shootObjective`, `overwatch`, `hunker`, `hide`, `useAbility`, `interact`, `interactionTarget` (cible de piratage/sabotage à portée : terminal non piraté prioritaire, sinon relais actif ; sert de source unique au moteur et à l'interface) ;
 - tour ennemi : `endPlayerTurn`, `nextEnemy`, `runNextEnemyAction`, `resolveEnemyTurn` ;
 - environnement : `damageTile`, explosions en chaîne (rayon 2, profondeur maximale 10), propagation aux barils, unités et relais.
 
@@ -126,9 +126,9 @@ La configuration d'escarmouche propose les trois factions ennemies (`Faction.val
 
 Écran de combat complet :
 
-- colonne gauche : carte `TacticalMapView`, bouton « ? AIDE » (`btn_battle_guide`) en surimpression, puis barre d'action (`actionDock`) de six tuiles `ActionTile` : tir (`btn_attack`), capacité (`btn_ability`), alerte (`btn_overwatch`), à couvert (`btn_hunker`), camouflage (`btn_hide`), passer (`btn_pass`) ; panneau d'action de 286 dp à droite (fiche d'unité, rappel contextuel, panneau REPÈRES DE COMBAT, journal, FIN DE TOUR, QUITTER) ;
-- modes d'interaction : déplacement, ciblage, grenade/capacité de zone, réparation, marquage ; un appui sur n'importe quel opérateur vivant le sélectionne directement ;
-- mise en surbrillance des cases accessibles, des cibles avec badges de pourcentage, des zones d'effet ;
+- colonne gauche : carte `TacticalMapView`, bouton « ? AIDE » (`btn_battle_guide`) en surimpression, puis barre d'action (`actionDock`) de six tuiles `ActionTile` : tir (`btn_attack`), capacité (`btn_ability`), alerte (`btn_overwatch`), à couvert (`btn_hunker`), camouflage (`btn_hide`), passer (`btn_pass`) ; une septième tuile contextuelle `btn_interact` (PIRATER / SABOTER) n'apparaît que lorsque l'opérateur sélectionné a un terminal non piraté ou un relais actif à portée d'interaction, et appelle `engine.interact(unitId)` ; panneau d'action de 286 dp à droite (fiche d'unité, rappel contextuel `battle_hint`, objectif `battle_objective`, phase `battle_phase`, bandeau de message `battle_message`, panneau REPÈRES DE COMBAT, journal `battle_log`, FIN DE TOUR, QUITTER) ;
+- modes d'interaction : déplacement, ciblage, grenade/capacité de zone, réparation, marquage ; un appui sur n'importe quel opérateur vivant le sélectionne directement ; en mode déplacement, un appui sur la case du terminal ou du relais à portée déclenche la même interaction que la tuile `btn_interact` (via `handleCellTap` et `engine.interact`), avant toute tentative de déplacement ;
+- mise en surbrillance des cases accessibles, des cibles avec badges de pourcentage, des zones d'effet, et de l'objectif interactif à portée (`TacticalMapView.interactObjectivePos` : halo ambre, cadre pointillé et badge PIRATER / SABOTER) ; le rappel contextuel indique l'action possible (« Terminal à portée : pirater », « Relais à portée : saboter ») et l'objectif EXTRACTION affiche le terminal piraté puis le nombre d'opérateurs dans la zone ;
 - confirmation en deux appuis pour les capacités de zone ;
 - chaque tuile affiche l'effet chiffré de l'action ou, si elle est indisponible, la raison exacte ; la tuile active devient ANNULER ;
 - boucle ennemie asynchrone : délai initial de 520 ms, 430 ms par action, chaque action appelant `EnemyAi.takeAction` via `runNextEnemyAction` ;
@@ -136,6 +136,8 @@ La configuration d'escarmouche propose les trois factions ennemies (`Faction.val
 - overlay d'aide de combat (`showBattleGuide`) : même contenu `GuideContent.build()` que le guide du menu, bouton `btn_guide_close`, disponible uniquement pendant le tour du joueur ;
 - overlays de victoire/défaite et de confirmation d'abandon (toute animation résiduelle est annulée dans `showOutcome`) ;
 - nettoyage des callbacks `Handler` et de l'animation de tir à la destruction de la vue.
+
+Point d'entrée de test : en build debug uniquement, un extra d'Intent `e2e_scenario` = `extraction` (`MainActivity.EXTRA_E2E_SCENARIO`) ouvre directement une bataille EXTRACTION déterministe et réduite (carte 8×6 sans hostile, terminal adjacent au premier opérateur, relais actif adjacent au second, zone d'extraction à deux pas) sans modifier le parcours normal. Le test instrumenté `extractionHackTerminalSabotageRelayAndVictory` l'utilise pour exercer le piratage par appui tactile réel sur le plateau (`onCellTap`), le sabotage via la tuile `btn_interact`, puis la victoire EXTRACTION (`btn_battle_report`).
 
 ### TacticalMapView
 
