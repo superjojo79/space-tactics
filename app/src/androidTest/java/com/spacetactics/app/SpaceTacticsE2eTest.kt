@@ -327,6 +327,50 @@ class SpaceTacticsE2eTest {
         waitForTextContaining("battle_objective", "2/2 en zone")
     }
 
+    /**
+     * Combat ÉLIMINATION de bout en bout via le plateau réel : sélection d'unité par appui
+     * sur les cases, déplacement, mode ciblage par le bouton btn_attack, choix de l'hostile
+     * par appui sur sa case du Canvas, puis victoire. Le scénario déterministe (graine fixe,
+     * unique hostile Larve du Voile à 4 PV sans couvert) garantit que le premier tir touche
+     * et élimine la cible.
+     */
+    @Test
+    fun combatSelectMoveAttackTargetAndVictory() {
+        launchCombatScenario()
+        waitForTag("battle_root")
+        waitForTag("btn_end_turn", enabled = true)
+        waitForTag("btn_attack", enabled = true)
+
+        // Sgt. Rook (1,2) est sélectionné par défaut ; objectif ÉLIMINATION à un hostile.
+        waitForTextContaining("battle_unit_name", "Sgt. Rook")
+        waitForTextContaining("battle_objective", "Éliminer les hostiles")
+        waitForTextContaining("battle_objective", "1 restant")
+
+        // Sélection par appui réel sur le plateau : Ombre 7 (1,4), puis retour sur Rook (1,2).
+        tapCell(Pos(1, 4))
+        waitForTextContaining("battle_unit_name", "Ombre 7")
+        tapCell(Pos(1, 2))
+        waitForTextContaining("battle_unit_name", "Sgt. Rook")
+
+        // Déplacement vers une case adjacente par appui sur sa case (onCellTap).
+        tapCell(Pos(2, 2))
+        waitForTextContaining("battle_log", "Sgt. Rook se déplace en (2, 2).")
+        waitForTextContaining("battle_message", "Sgt. Rook se déplace en (2, 2).")
+
+        // Mode ciblage via le bouton TIRER, puis choix de l'hostile sur le plateau.
+        clickTag("btn_attack")
+        waitForTextContaining("battle_hint", "Choisissez une cible")
+        waitForTextContaining("btn_attack", "ANNULER")
+        tapCell(Pos(4, 2))
+
+        // Le tir touche (Larve du Voile à 4 PV), l'élimine et déclenche la victoire.
+        waitForTextContaining("battle_message", "Sgt. Rook abat Larve du Voile")
+        waitForTag("btn_battle_report", timeoutMs = 20_000)
+        waitForTextContaining("battle_phase", "VICTOIRE")
+        waitForTextContaining("battle_log", "Tous les hostiles ont été éliminés")
+        waitForTextContaining("battle_objective", "Éliminer les hostiles")
+    }
+
     // ---------------------------------------------------------------------
     // Utilitaires
     // ---------------------------------------------------------------------
@@ -336,8 +380,16 @@ class SpaceTacticsE2eTest {
     }
 
     private fun launchExtractionScenario() {
+        launchScenario(MainActivity.E2E_SCENARIO_EXTRACTION)
+    }
+
+    private fun launchCombatScenario() {
+        launchScenario(MainActivity.E2E_SCENARIO_COMBAT)
+    }
+
+    private fun launchScenario(name: String) {
         val intent = Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java).apply {
-            putExtra(MainActivity.EXTRA_E2E_SCENARIO, MainActivity.E2E_SCENARIO_EXTRACTION)
+            putExtra(MainActivity.EXTRA_E2E_SCENARIO, name)
         }
         scenario = ActivityScenario.launch(intent)
     }
