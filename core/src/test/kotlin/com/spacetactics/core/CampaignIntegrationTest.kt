@@ -206,7 +206,7 @@ class CampaignIntegrationTest {
             com.spacetactics.core.model.EnemyArchetype.LEGION_MERC,
             com.spacetactics.core.model.EnemyArchetype.LEGION_HEAVY,
             com.spacetactics.core.model.EnemyArchetype.LEGION_SNIPER,
-            com.spacetactics.core.model.EnemyArchetype.COLOSSUS
+            com.spacetactics.core.model.EnemyArchetype.CINDER_COMMANDER
         )
         assertTrue(a.enemySpawns.all { it.archetype in cinderArchetypes })
 

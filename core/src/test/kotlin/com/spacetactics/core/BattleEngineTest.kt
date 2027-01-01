@@ -789,12 +789,36 @@ class BattleEngineTest {
         assertTrue(enMiss.moveUnit(1, Pos(3, 1)).success)
         assertEquals(10, enMiss.unit(1)!!.hp)
         assertFalse(enMiss.unit(2)!!.overwatch)
-        val reaction = en.consumeLastShot()
-        assertNotNull(reaction)
-        assertEquals(Team.ENEMY, reaction!!.attackerTeam)
+        val reaction = en.consumeShotEvents().single()
+        assertEquals(Team.ENEMY, reaction.attackerTeam)
         assertTrue(reaction.hit)
         assertEquals(Pos(5, 1), reaction.from)
         assertEquals(Pos(2, 1), reaction.to)
+        assertTrue(en.consumeShotEvents().isEmpty())
+    }
+
+    @Test
+    fun `overwatch multiples conservent tous les tirs dans l ordre chronologique`() {
+        val mover = mkUnit(1, Team.PLAYER, 1, 1, hp = 20, mobility = 4, armor = 0)
+        val watcherA = mkUnit(
+            2, Team.ENEMY, 5, 1, aim = 200, weapon = wpn(dmg = 1, range = 10),
+            overwatch = true, ap = 0, acted = true
+        )
+        val watcherB = mkUnit(
+            3, Team.ENEMY, 5, 3, aim = 200, weapon = wpn(dmg = 1, range = 10),
+            overwatch = true, ap = 0, acted = true
+        )
+        val en = engine(listOf(mover, watcherA, watcherB))
+
+        assertTrue(en.moveUnit(1, Pos(3, 1)).success)
+        val events = en.consumeShotEvents()
+        assertEquals(2, events.size)
+        assertEquals(listOf(2, 3), events.map { it.attackerId })
+        assertEquals(listOf(Pos(5, 1), Pos(5, 3)), events.map { it.from })
+        assertTrue(events.all { it.to == Pos(2, 1) })
+        assertTrue(events.all { it.attackerTeam == Team.ENEMY })
+        // La consommation vide la file : aucune animation ne sera rejouée.
+        assertTrue(en.consumeShotEvents().isEmpty())
     }
 
     @Test
@@ -817,7 +841,8 @@ class BattleEngineTest {
         assertTrue(en.unit(1)!!.acted)
         assertFalse(en.unit(2)!!.overwatch)
         assertEquals(1, en.unit(2)!!.kills)
-        assertTrue(en.state.log.any { it.contains("tombe") })
+        // Une seule ligne d'élimination dans le journal pour cette mort.
+        assertEquals(1, en.state.log.count { it.contains("Joueur1 est abattu") })
         // Un mort ne peut plus agir.
         assertFalse(en.moveUnit(1, Pos(3, 1)).success)
     }
@@ -933,16 +958,16 @@ class BattleEngineTest {
         assertTrue(e.unit(1)!!.shootUsed)
         assertEquals(0, e.unit(1)!!.kills)
         // Le tir résolu est exposé une fois pour l'animation d'interface.
-        val shot = e.consumeLastShot()
+        val shot = e.consumeShotEvents().single()
         assertNotNull(shot)
-        assertEquals(Pos(1, 1), shot!!.from)
+        assertEquals(Pos(1, 1), shot.from)
         assertEquals(Pos(4, 1), shot.to)
         assertEquals(Team.PLAYER, shot.attackerTeam)
         assertTrue(shot.hit)
         assertEquals(4, shot.damage)
         assertFalse(shot.killed)
         assertFalse(shot.objective)
-        assertNull(e.consumeLastShot())
+        assertTrue(e.consumeShotEvents().isEmpty())
         // Un seul tir par tour.
         val before = snapshot(e)
         assertFalse(e.shoot(1, 2).success)
@@ -967,9 +992,9 @@ class BattleEngineTest {
         assertTrue(e.shoot(1, 2).success)
         assertEquals(10, e.unit(2)!!.hp)
         assertTrue(e.unit(1)!!.shootUsed)
-        val missShot = e.consumeLastShot()
+        val missShot = e.consumeShotEvents().single()
         assertNotNull(missShot)
-        assertFalse(missShot!!.hit)
+        assertFalse(missShot.hit)
         assertEquals(0, missShot.damage)
         assertEquals(Pos(5, 1), missShot.to)
         // Le couvert côté attaquant (4,1) encaisse 2 points d'usure.
@@ -1038,9 +1063,9 @@ class BattleEngineTest {
         assertEquals(0, e.unit(2)!!.shieldLeft)
         assertEquals(0, e.unit(1)!!.kills)
         assertTrue(e.state.log.any { it.contains("absorbe 2 dégât") && it.contains("3 passent") })
-        val shieldShot = e.consumeLastShot()
+        val shieldShot = e.consumeShotEvents().single()
         assertNotNull(shieldShot)
-        assertTrue(shieldShot!!.hit)
+        assertTrue(shieldShot.hit)
         assertTrue(shieldShot.shielded)
         assertEquals(2, shieldShot.absorbed)
         assertEquals(3, shieldShot.damage)
@@ -1065,9 +1090,9 @@ class BattleEngineTest {
         assertEquals(0, target.hp)
         assertEquals(0, target.shieldLeft)
         assertEquals(1, e.unit(1)!!.kills)
-        val shot = e.consumeLastShot()
+        val shot = e.consumeShotEvents().single()
         assertNotNull(shot)
-        assertTrue(shot!!.killed)
+        assertTrue(shot.killed)
         assertTrue(shot.shielded)
         assertEquals(2, shot.absorbed)
         assertEquals(3, shot.damage)
@@ -1091,9 +1116,9 @@ class BattleEngineTest {
         assertEquals(0, target.shieldLeft)
         assertEquals(0, e.unit(1)!!.kills)
         assertTrue(e.state.log.any { it.contains("absorption totale") })
-        val shieldShot = e.consumeLastShot()
+        val shieldShot = e.consumeShotEvents().single()
         assertNotNull(shieldShot)
-        assertTrue(shieldShot!!.hit)
+        assertTrue(shieldShot.hit)
         assertTrue(shieldShot.shielded)
         assertEquals(2, shieldShot.absorbed)
         assertEquals(0, shieldShot.damage)
@@ -1160,9 +1185,9 @@ class BattleEngineTest {
         assertTrue(e.state.resultReason.contains("élimin", ignoreCase = true))
         assertTrue(e.state.log.any { it.contains("VICTOIRE") })
         assertEquals(1, e.reports().single().kills)
-        val killShot = e.consumeLastShot()
+        val killShot = e.consumeShotEvents().single()
         assertNotNull(killShot)
-        assertTrue(killShot!!.hit)
+        assertTrue(killShot.hit)
         assertTrue(killShot.killed)
         assertTrue(killShot.damage >= 4)
 
@@ -1243,9 +1268,9 @@ class BattleEngineTest {
         assertEquals(0, e.unit(1)!!.ap)
         assertTrue(e.unit(1)!!.shootUsed)
         assertEquals(Phase.PLAYER, e.state.phase)
-        val objectiveShot = e.consumeLastShot()
+        val objectiveShot = e.consumeShotEvents().single()
         assertNotNull(objectiveShot)
-        assertTrue(objectiveShot!!.hit)
+        assertTrue(objectiveShot.hit)
         assertTrue(objectiveShot.objective)
         assertEquals(Pos(4, 1), objectiveShot.to)
         assertEquals(4, objectiveShot.damage)
@@ -1282,6 +1307,55 @@ class BattleEngineTest {
         assertEquals(6, enMiss.state.objectives.first { it.id == 50 }.hp)
         assertTrue(enMiss.unit(1)!!.shootUsed)
         assertEquals(0, enMiss.unit(1)!!.ap)
+    }
+
+    @Test
+    fun `tir calibre applique plus 25 sur un relais puis se consume`() {
+        val r = relay(id = 50, x = 8, y = 1, hp = 20)
+        val p = mkUnit(1, Team.PLAYER, 1, 1, weapon = wpn(dmg = 4, range = 10), ap = 2)
+        // Distance 7, portée optimale 6 : 80 - 3 = 77 % sans visée stable.
+        val missSeed = findSeed { s ->
+            val en = engine(listOf(p.copy()), objective = ObjectiveType.SABOTAGE, objectives = listOf(r), seed = s)
+            en.shootObjective(1, 50)
+            en.state.objectives.first { it.id == 50 }.hp == 20
+        }
+        val normal = engine(listOf(p.copy()), objective = ObjectiveType.SABOTAGE, objectives = listOf(r), seed = missSeed)
+        assertTrue(normal.shootObjective(1, 50).success)
+        assertEquals(20, normal.state.objectives.first { it.id == 50 }.hp)
+        assertTrue(normal.state.log.any { it.contains("77% de chances") })
+
+        // Même graine : +25 fait passer le même jet à 95 %, puis le bonus est consommé.
+        val steady = p.copy(steadyAim = true)
+        val e = engine(listOf(steady), objective = ObjectiveType.SABOTAGE, objectives = listOf(r), seed = missSeed)
+        assertTrue(e.shootObjective(1, 50).success)
+        assertTrue(e.state.objectives.first { it.id == 50 }.hp < 20)
+        assertFalse(e.unit(1)!!.steadyAim)
+        val event = e.consumeShotEvents().single()
+        assertTrue(event.hit)
+        assertTrue(event.objective)
+        assertTrue(e.consumeShotEvents().isEmpty())
+
+        // Le calcul exact est également visible sur un tir raté : 77 + 25 = 95 %.
+        val steadyMissSeed = findSeed { s ->
+            val en = engine(
+                listOf(p.copy(steadyAim = true)),
+                objective = ObjectiveType.SABOTAGE,
+                objectives = listOf(r),
+                seed = s
+            )
+            en.shootObjective(1, 50)
+            en.state.objectives.first { it.id == 50 }.hp == 20 &&
+                en.state.log.any { it.contains("95% de chances") }
+        }
+        val eSteadyMiss = engine(
+            listOf(p.copy(steadyAim = true)),
+            objective = ObjectiveType.SABOTAGE,
+            objectives = listOf(r),
+            seed = steadyMissSeed
+        )
+        assertTrue(eSteadyMiss.shootObjective(1, 50).success)
+        assertTrue(eSteadyMiss.state.log.any { it.contains("95% de chances") })
+        assertFalse(eSteadyMiss.unit(1)!!.steadyAim)
     }
 
     @Test
@@ -1401,7 +1475,7 @@ class BattleEngineTest {
     // ---------------------------------------------------------------------------------------------
 
     @Test
-    fun `grenade frag blesse les ennemis dans le rayon avec armure reduite et sans tir allie`() {
+    fun `grenade frag blesse toutes les unites du rayon sauf le lanceur avec armure reduite`() {
         val p = mkUnit(1, Team.PLAYER, 1, 1, ap = 2, ability = AbilityType.FRAG_GRENADE, charges = 1)
         val eCenter = mkUnit(2, Team.ENEMY, 5, 1, hp = 10)
         val eAdjacent = mkUnit(3, Team.ENEMY, 6, 1, hp = 10)
@@ -1415,8 +1489,9 @@ class BattleEngineTest {
         assertEquals(6, e.unit(2)!!.hp) // 4 dégâts, armure 0
         assertEquals(6, e.unit(3)!!.hp) // dans le rayon 1
         assertEquals(10, e.unit(4)!!.hp) // hors rayon (distance 2)
-        assertEquals(10, e.unit(5)!!.hp) // allié épargné
+        assertEquals(6, e.unit(5)!!.hp) // allié dans le rayon : friendly fire comme un baril
         assertEquals(7, e.unit(6)!!.hp) // armure 2 réduite à 1 -> 4 - 1 = 3 dégâts
+        assertEquals(10, e.unit(1)!!.hp) // le lanceur est la seule unité épargnée
         assertEquals(0, e.unit(1)!!.ap)
         assertEquals(0, e.unit(1)!!.abilityCharges)
         assertTrue(e.unit(1)!!.acted)
@@ -1433,6 +1508,23 @@ class BattleEngineTest {
         assertFalse(eKill.unit(2)!!.alive)
         assertEquals(1, eKill.unit(1)!!.kills)
         assertEquals(1, eKill.reports().single().kills)
+
+        // Un allié tué par la grenade n'est jamais crédité au lanceur.
+        val allyFragile = mkUnit(5, Team.PLAYER, 5, 2, hp = 3, maxHp = 10)
+        val eFriendlyKill = engine(
+            listOf(
+                mkUnit(
+                    1, Team.PLAYER, 1, 1, ap = 2, ability = AbilityType.FRAG_GRENADE,
+                    charges = 1, cls = UnitClass.ASSAULT
+                ),
+                allyFragile
+            )
+        )
+        assertTrue(eFriendlyKill.useAbility(1, Pos(5, 1)).success)
+        assertFalse(eFriendlyKill.unit(5)!!.alive)
+        assertEquals(0, eFriendlyKill.unit(1)!!.kills)
+        assertEquals(0, eFriendlyKill.reports().single { it.rosterId == null }.kills)
+        assertEquals(1, eFriendlyKill.state.log.count { it.contains("Joueur5 est abattu par l'explosion") })
     }
 
     @Test
@@ -1702,6 +1794,22 @@ class BattleEngineTest {
         val farBefore = snapshot(eFar)
         assertFalse(eFar.useAbility(1, Pos(8, 1)).success)
         assertEquals(farBefore, snapshot(eFar))
+
+        // Allié déjà au maximum : refus explicite sans consommer charge ni PA.
+        val eFull = engine(
+            listOf(
+                mkUnit(1, Team.PLAYER, 1, 1, ap = 2, ability = AbilityType.NANO_REPAIR, charges = 1),
+                mkUnit(2, Team.PLAYER, 3, 1, hp = 10, maxHp = 10)
+            )
+        )
+        val fullBefore = snapshot(eFull)
+        val fullResult = eFull.useAbility(1, Pos(3, 1))
+        assertFalse(fullResult.success)
+        assertTrue(fullResult.message.contains("maximum"))
+        assertEquals(fullBefore, snapshot(eFull))
+        assertEquals(1, eFull.unit(1)!!.abilityCharges)
+        assertEquals(2, eFull.unit(1)!!.ap)
+        assertEquals(10, eFull.unit(2)!!.hp)
 
         // Soi-même, ennemi, case vide, allié mort : refusés sans mutation.
         val eSelf = engine(listOf(mkUnit(1, Team.PLAYER, 1, 1, ap = 2, ability = AbilityType.NANO_REPAIR, charges = 1)))

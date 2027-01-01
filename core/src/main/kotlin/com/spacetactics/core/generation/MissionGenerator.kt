@@ -17,6 +17,7 @@ import com.spacetactics.core.model.ObjectiveType
 import com.spacetactics.core.model.Pos
 import com.spacetactics.core.model.Tile
 import com.spacetactics.core.model.TileType
+import com.spacetactics.core.model.isBoss
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -225,14 +226,15 @@ object MissionGenerator {
     private fun buildComposition(rng: DeterministicRng, request: MissionRequest, count: Int): List<EnemyPlan> {
         if (count <= 0) return emptyList()
         val campaignMission = request.campaignMission ?: 0
-        val colossusIncluded = when (request.faction) {
+        val bossIncluded = when (request.faction) {
             Faction.VOID_SWARM -> count >= 8 || campaignMission >= 6 || request.density == EnemyDensity.HIGH
             Faction.CINDER_LEGION -> count >= 7
             Faction.HUMAN_ARCHIVE -> count >= 7 || campaignMission >= 5 || request.density == EnemyDensity.HIGH
         }
         val bossArchetype = when (request.faction) {
             Faction.HUMAN_ARCHIVE -> EnemyArchetype.HUMAN_COMMANDER
-            Faction.VOID_SWARM, Faction.CINDER_LEGION -> EnemyArchetype.COLOSSUS
+            Faction.VOID_SWARM -> EnemyArchetype.COLOSSUS
+            Faction.CINDER_LEGION -> EnemyArchetype.CINDER_COMMANDER
         }
         val roster: List<Pair<EnemyArchetype, Int>> = when (request.faction) {
             Faction.VOID_SWARM -> listOf(
@@ -254,7 +256,7 @@ object MissionGenerator {
             )
         }
         val totalWeight = roster.sumOf { it.second }
-        val otherCount = if (colossusIncluded) count - 1 else count
+        val otherCount = if (bossIncluded) count - 1 else count
         val picks = mutableListOf<EnemyArchetype>()
         repeat(otherCount) {
             var roll = rng.nextInt(totalWeight)
@@ -268,7 +270,7 @@ object MissionGenerator {
             }
             picks.add(chosen)
         }
-        // Au moins deux types distincts dès trois ennemis (hors Colosse déjà unique).
+        // Au moins deux types distincts dès trois ennemis (hors boss déjà unique).
         if (count >= 3 && picks.size >= 2 && picks.distinct().size < 2) {
             val first = picks.first()
             val alternatives = roster.map { it.first }.filter { it != first }
@@ -276,7 +278,7 @@ object MissionGenerator {
         }
         val archetypes = mutableListOf<EnemyArchetype>()
         archetypes.addAll(picks)
-        if (colossusIncluded) {
+        if (bossIncluded) {
             val insertAt = rng.nextInt(archetypes.size + 1)
             archetypes.add(insertAt, bossArchetype)
         }
@@ -289,7 +291,7 @@ object MissionGenerator {
         var elites = 0
         return List(count) { index ->
             val arch = archetypes.getOrElse(index) { roster.first().first }
-            val boss = arch == EnemyArchetype.COLOSSUS || arch == EnemyArchetype.HUMAN_COMMANDER
+            val boss = arch.isBoss
             var elite = false
             if (!boss && elites < maxElites && rng.nextBoolean(eliteProb)) {
                 elite = true

@@ -120,6 +120,10 @@ object UnitCatalog {
             "Colosse du Voile", 26, 2, 68, 3,
             Weapon("Faisceau de ruine", 6, 9, 9, 0, 10), AbilityType.FRAG_GRENADE, 1
         ),
+        EnemyArchetype.CINDER_COMMANDER to EnemyBase(
+            "Seigneur des Cendres", 26, 2, 68, 3,
+            Weapon("Mortier de braise", 6, 9, 9, 0, 10), AbilityType.FRAG_GRENADE, 1
+        ),
         EnemyArchetype.HUMAN_TROOPER to EnemyBase(
             "Soldat de l'Arche", 10, 1, 65, 5,
             Weapon("Fusil d'assaut A-4", 3, 6, 8, 0, 10)
@@ -213,7 +217,7 @@ object UnitCatalog {
         hidden: Boolean = false
     ): Unit {
         val base = enemyBases.getValue(archetype)
-        val boss = archetype == EnemyArchetype.COLOSSUS || archetype == EnemyArchetype.HUMAN_COMMANDER
+        val boss = archetype.isBoss
         val eliteActive = elite && !boss
         var hp = max(1, base.hp + difficulty.enemyHpBonus)
         if (eliteActive) hp = hp + max(2, hp / 4)
