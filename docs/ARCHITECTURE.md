@@ -34,18 +34,20 @@ Space Tactics est une application Android native en Kotlin, organisée en deux m
 
 ### Modèles (`model/Models.kt`)
 
-Types immuables (data classes) et énumérations : `Pos`, `Tile`, `GameMap`, `Unit`, `Weapon`, `Objective`, `MissionRequest`, `GeneratedMission`, `UnitReport`, `ActionResult`, `BattleState`, ainsi que `Faction` (Arche humaine, Essaim du Voile, Légion Cendrée), `UnitClass` (12 classes) et `EnemyArchetype` (14 archétypes). L'extension partagée `EnemyArchetype.isBoss` identifie les trois boss de faction : Colosse du Voile, Goliath de l'Arche et Seigneur des Cendres. `Faction` porte ses libellés d'interface (nom, doctrine, base, laboratoire).
+Types (data classes) et énumérations : `Pos`, `Tile`, `GameMap`, `Unit`, `Weapon`, `Objective`, `MissionRequest`, `GeneratedMission`, `UnitReport`, `ActionResult`, `BattleState`, ainsi que `Faction` (Arche humaine, Essaim du Voile, Légion Cendrée), `UnitClass` (12 classes) et `EnemyArchetype` (14 archétypes). L'extension partagée `EnemyArchetype.isBoss` identifie les trois boss de faction : Colosse du Voile, Goliath de l'Arche et Seigneur des Cendres. `Faction` porte ses libellés d'interface (nom, doctrine, base, laboratoire).
 
 - `DeterministicRng` : générateur xorshift64* à état explicite, sans dépendance système. Toute génération ou tout tirage passe par une graine dérivée, ce qui rend les parties reproductibles.
 - `GameMap.tileAt`/`get` encapsule l'accès aux tuiles ; `coverBonus(target, attacker)` retourne 0, 20 ou 35 selon le type de couvert et l'orientation de l'attaque.
-- Les champs mutables d'une unité (PV, PA, postures, charges) sont portés par `Unit` ; les valeurs `kills` et `hp` d'objectif sont des `val` remplacées par copie dans la liste d'état, ce qui force le moteur à rester maître des mutations.
+- **Modèle de mutation uniforme** : `Unit` et `Objective` sont des entités explicitement mutables possédées par `BattleState`. Leurs champs `var` (PV, PA, postures, charges, `kills`, `hp`/`destroyed` d'objectif) sont mutés en place par `BattleEngine` : les références conservées par les appelants restent valides et aucune mise à jour par `copy()` + remplacement n'est nécessaire. Les copies de `BattleEngine.create` servent uniquement à isoler l'état de bataille de la mission et de l'escouade d'origine.
 
 ### BattleEngine
 
 Le moteur est un objet sans état global :
 
 ```kotlin
-val engine = BattleEngine.create(mission, squad, doctrine)
+// Composition recommandée : l'IA concrète est injectée depuis core.ai.
+val engine = EnemyAi.createEngine(mission, squad, doctrine)
+// Équivalent explicite : BattleEngine.create(mission, squad, doctrine, enemyActions = EnemyAi)
 ```
 
 `BattleState` contient la carte, les unités, les objectifs, la zone d'extraction, le tour, la phase, le journal borné (80 entrées), la graine et la raison de fin. L'API publique couvre :
@@ -53,9 +55,9 @@ val engine = BattleEngine.create(mission, squad, doctrine)
 - consultation : `unit`, `unitAt`, `livingUnits`, `reports`, `hitChance`, `hitChanceFrom`, `canShootAt`, `coverFor`, `hasLineOfSight`, `consumeShotEvents` (file chronologique des `ShotEvent` pour les animations) ;
 - déplacement : `reachableTiles` (Dijkstra borné par le budget de PA et la mobilité), `moveUnit`, `endUnitTurn` ;
 - combat : `shoot`, `shootObjective`, `overwatch`, `hunker`, `hide`, `useAbility`, `interact`, `interactionTarget` (cible de piratage/sabotage à portée : terminal non piraté prioritaire, sinon relais actif ; sert de source unique au moteur et à l'interface) ;
-- tour ennemi : `endPlayerTurn`, `nextEnemy`, `runNextEnemyAction`, `resolveEnemyTurn` ;
+- tour ennemi : `endPlayerTurn`, `nextEnemy`, `runNextEnemyAction`, `resolveEnemyTurn` ; le moteur ne connaît qu'un `EnemyActionProvider` injecté et retourne null sans muter l'état si aucun fournisseur n'est configuré ;
 - environnement : `damageTile`, explosions en chaîne (rayon 2, profondeur maximale 10), propagation aux barils, unités et relais ;
-- instantané/restauration : `BattleEngine(state, restoredRngState)` réinjecte la position exacte du générateur capturée par `rngState()` (délégant à `DeterministicRng.snapshotState()`/`restoreState()`), sans dépendance Android ni JSON. `BattleState` reste une donnée pure sérialisable par `:app`.
+- instantané/restauration : `BattleEngine(state, restoredRngState, enemyActions)` réinjecte la position exacte du générateur capturée par `rngState()` (délégant à `DeterministicRng.snapshotState()`/`restoreState()`), sans dépendance Android ni JSON. `BattleState` reste une donnée pure sérialisable par `:app`.
 
 Règles structurantes :
 
@@ -84,7 +86,7 @@ Chaque tir résolu (`shoot`, `shootObjective` ou tir d'alerte déclenché par `m
 
 ### EnemyAi
 
-`EnemyAi.takeAction(engine, unit)` lit l'état réel du moteur et retourne une action exécutée. La planification :
+`EnemyAi` implémente `EnemyActionProvider` (`core.battle`) et `takeAction(engine, unit)` lit l'état réel du moteur et retourne une action exécutée. Le cycle de packages est ainsi coupé : `core.ai` importe `core.battle`, jamais l'inverse ; `EnemyAi.createEngine(...)` est le point de composition qui injecte l'IA dans le moteur. La planification :
 
 1. énumère les cases atteignables avec le budget de PA et de mobilité ;
 2. pour chaque case, évalue les cibles tirables (chances, dégâts moyens, bonus d'élimination, rôle, PV, distance) ;
@@ -137,7 +139,7 @@ La configuration d'escarmouche propose les trois factions ennemies (`Faction.val
 - mise en surbrillance des cases accessibles, des cibles avec badges de pourcentage, des zones d'effet, et de l'objectif interactif à portée (`TacticalMapView.interactObjectivePos` : halo ambre, cadre pointillé et badge PIRATER / SABOTER) ; le rappel contextuel indique l'action possible (« Terminal à portée : pirater », « Relais à portée : saboter ») et l'objectif EXTRACTION affiche le terminal piraté puis le nombre d'opérateurs dans la zone ;
 - confirmation en deux appuis pour les capacités de zone ;
 - chaque tuile affiche l'effet chiffré de l'action ou, si elle est indisponible, la raison exacte ; la tuile active devient ANNULER ;
-- boucle ennemie asynchrone : délai initial de 520 ms, 430 ms par action, chaque action appelant `EnemyAi.takeAction` via `runNextEnemyAction` ;
+- boucle ennemie asynchrone : délai initial de 520 ms, 430 ms par action, chaque action appelant `runNextEnemyAction`, qui délègue au fournisseur `EnemyAi` injecté à la construction ;
 - after-action : `afterActionResult` consomme `engine.consumeShotEvents()` ; si des tirs existent, `shotAnimating` verrouille les tuiles (« Tir en cours… »), `mapView.animateShots(shots)` enchaîne chaque animation de 650 ms dans l'ordre puis la suite (boucle ennemie ou résultat) reprend. Les tirs ennemis suivent la même séquence avant `ENEMY_SHOT_PAUSE_MS` ; `dispose()` et `showOutcome()` vident la file et annulent l'animation en cours ;
 - overlay d'aide de combat (`showBattleGuide`) : même contenu `GuideContent.build()` que le guide du menu, bouton `btn_guide_close`, disponible uniquement pendant le tour du joueur ;
 - overlays de victoire/défaite et de confirmation d'abandon (toute animation résiduelle est annulée dans `showOutcome`) ;
@@ -171,7 +173,7 @@ Vue Canvas custom :
 
 1. `CampaignEngine.missionRequest()` construit la `MissionRequest` (graine dérivée, difficulté, effectif, faction, biome, carte).
 2. `MainActivity.launchCampaignBattle()` appelle `MissionGenerator.generate(request)` et `CampaignEngine.buildSquad()`.
-3. `BattleScreen` crée `BattleEngine.create(mission, squad, engine.doctrine())` (ou `BattleEngine(state, rngState)` en restauration).
+3. `BattleScreen` crée `EnemyAi.createEngine(mission, squad, doctrine)` (ou `BattleEngine(state, rngState, enemyActions = EnemyAi)` en restauration) : l'IA est injectée sans que `core.battle` ne dépende de `core.ai`.
 4. Le joueur agit ; chaque action mute `BattleState`, rafraîchit l'UI et réécrit l'instantané de bataille.
 5. `FIN DE TOUR` appelle `engine.endPlayerTurn()` puis la boucle asynchrone exécute les actions ennemies une par une, chaque étape mettant à jour l'instantané ; `onStop` et `onSaveInstanceState` le réécrivent également.
 6. En victoire, `BattleEngine.reports()` est transmis à `CampaignEngine.completeMission` ; en défaite, `failMission` ; la campagne est persistée, la sauvegarde de bataille effacée et le rapport affiché.
